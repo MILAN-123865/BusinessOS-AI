@@ -28,6 +28,7 @@ import Link from 'next/link'
 import { useDashboardOverview, useRecentActivities, useUpcomingEvents } from '@/hooks/useDashboard'
 import { DashboardCharts } from '@/components/dashboard/dashboard-charts'
 import { DashboardWidgets } from '@/components/calendar/DashboardWidgets'
+import { QuickStartGuide } from '@/components/dashboard/quick-start-guide'
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -109,6 +110,11 @@ export default function DashboardPage() {
               <span>Create Task</span>
             </Link>
           </div>
+        </motion.div>
+
+        {/* Interactive Prototype Quick-Start Guide */}
+        <motion.div variants={itemVariants}>
+          <QuickStartGuide />
         </motion.div>
 
         {/* Enterprise Quick Launchpad */}

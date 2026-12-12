@@ -22,7 +22,6 @@ function MeetingDetailsPageContent({ meetingId }: MeetingDetailsPageProps) {
 
   const { hasPermission } = usePermission()
   const canView = hasPermission('calendar.view')
-  const canDeleteMeeting = hasPermission('meeting.delete')
   const canUpdateMeeting = hasPermission('meeting.update')
 
   const { data: meeting, isLoading, isError } = useMeeting(id)

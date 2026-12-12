@@ -89,28 +89,18 @@ export default function LoginPage() {
           last_name: lastName,
           organization_name: regOrg,
         }),
-      }).catch(() => null)
+      })
 
-      const resData = response ? await response.json().catch(() => null) : null
+      const resData = await response.json().catch(() => null)
 
-      const newUser = resData?.user || {
-        id: `user-${Date.now()}`,
-        email: regEmail,
-        first_name: firstName,
-        last_name: lastName,
-        is_superuser: true,
-        is_verified: true,
-        is_active: true,
-        roles: ['Organization Admin'],
-        permissions: ['permissions.manage'],
-        organization_id: 'org-1',
-        department_id: 'dept-1'
+      if (!response.ok) {
+        throw new Error(resData?.detail || 'Failed to create organization account.')
       }
 
       useAuthStore.getState().setAuth(
-        newUser,
-        resData?.access_token || 'mock-access-token-' + Date.now(),
-        resData?.refresh_token || 'mock-refresh-token-' + Date.now()
+        resData.user,
+        resData.access_token,
+        resData.refresh_token
       )
 
       router.replace('/dashboard')
@@ -149,6 +139,7 @@ export default function LoginPage() {
         <div className="mb-6 flex rounded-2xl bg-[#F0F7FF] p-1.5 border border-[#E2E8F0]">
           <button
             type="button"
+            suppressHydrationWarning
             onClick={() => setActiveTab('login')}
             className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeTab === 'login'
@@ -160,6 +151,7 @@ export default function LoginPage() {
           </button>
           <button
             type="button"
+            suppressHydrationWarning
             onClick={() => setActiveTab('register')}
             className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeTab === 'register'
@@ -193,6 +185,7 @@ export default function LoginPage() {
                 <div className="grid grid-cols-3 gap-2.5">
                   <button
                     type="button"
+                    suppressHydrationWarning
                     onClick={() => handleQuickLogin('admin@example.com', 'milan')}
                     disabled={loginMutation.isPending}
                     className={`flex flex-col items-center justify-center p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
@@ -208,6 +201,7 @@ export default function LoginPage() {
 
                   <button
                     type="button"
+                    suppressHydrationWarning
                     onClick={() => handleQuickLogin('andrew.fuller@northwind.com', 'andrew')}
                     disabled={loginMutation.isPending}
                     className={`flex flex-col items-center justify-center p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
@@ -223,6 +217,7 @@ export default function LoginPage() {
 
                   <button
                     type="button"
+                    suppressHydrationWarning
                     onClick={() => handleQuickLogin('nancy.davolio@northwind.com', 'nancy')}
                     disabled={loginMutation.isPending}
                     className={`flex flex-col items-center justify-center p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
@@ -292,6 +287,7 @@ export default function LoginPage() {
                     />
                     <button
                       type="button"
+                      suppressHydrationWarning
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-[#64748B] hover:text-[#0F172A] transition-colors cursor-pointer"
                     >
@@ -303,6 +299,7 @@ export default function LoginPage() {
 
                 <button
                   type="submit"
+                  suppressHydrationWarning
                   disabled={loginMutation.isPending}
                   className="w-full mt-3 flex items-center justify-center gap-2 rounded-xl bg-[#0284C7] py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:bg-[#0369A1] disabled:opacity-50 cursor-pointer"
                 >
@@ -415,6 +412,7 @@ export default function LoginPage() {
 
                 <button
                   type="submit"
+                  suppressHydrationWarning
                   disabled={regLoading}
                   className="w-full mt-2 flex items-center justify-center gap-2 rounded-xl bg-[#0284C7] py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:bg-[#0369A1] disabled:opacity-50 cursor-pointer"
                 >

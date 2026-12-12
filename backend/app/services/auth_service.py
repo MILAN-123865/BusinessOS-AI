@@ -1,21 +1,39 @@
+import logging
+import re
+import smtplib
+import uuid
 from datetime import datetime, timezone
+from email.message import EmailMessage
+from typing import Optional
 
 from fastapi import HTTPException, status
+from sqlalchemy.future import select
 
+from app.config.settings import settings
 from app.core.security import (
     verify_password,
+    get_password_hash,
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
+    create_password_reset_token,
+    decode_password_reset_token,
     InvalidTokenError,
 )
 from app.services.user_service import UserService
+
+logger = logging.getLogger(__name__)
+from app.models.organization import Organization
+from app.models.department import Department
+from app.models.user import User
+from app.models.role import Role
+from app.models.user_role import UserRole
 
 
 class AuthService:
     """
     Enterprise Authentication Service.
-    Responsible for login and JWT generation.
+    Responsible for login, registration, and JWT token lifecycle.
     """
 
     def __init__(self, user_service: UserService):
@@ -44,10 +62,6 @@ class AuthService:
             )
 
         user.last_login_at = datetime.now(timezone.utc)
-
-        # NOTE: setting the attribute alone never reaches the database —
-        # it needs to be added back to the session and flushed, or the
-        # timestamp silently vanishes at the end of the request.
         self.user_service.user_repo.db.add(user)
         await self.user_service.user_repo.db.flush()
 
@@ -58,6 +72,24 @@ class AuthService:
         refresh_token = create_refresh_token(
             subject=user.email
         )
+
+        # Collect roles and permissions
+        role_names = []
+        permission_names = set()
+
+        if getattr(user, "user_roles", None):
+            for ur in user.user_roles:
+                if ur.role:
+                    role_names.append(ur.role.name)
+                    if hasattr(ur.role, "permissions") and ur.role.permissions:
+                        for p in ur.role.permissions:
+                            permission_names.add(p.name)
+
+        if user.is_superuser:
+            if not role_names:
+                role_names.append("Super Administrator")
+            permission_names.add("permissions.manage")
+            permission_names.add("roles.manage")
 
         return {
             "access_token": access_token,
@@ -71,6 +103,107 @@ class AuthService:
                 "is_superuser": user.is_superuser,
                 "is_verified": user.is_verified,
                 "is_active": user.is_active,
+                "organization_id": str(user.organization_id) if user.organization_id else None,
+                "department_id": str(user.department_id) if user.department_id else None,
+                "roles": role_names,
+                "permissions": sorted(list(permission_names)),
+            }
+        }
+
+    async def register(
+        self,
+        email: str,
+        password: str,
+        first_name: str,
+        last_name: str,
+        organization_name: str,
+    ):
+        db = self.user_service.user_repo.db
+        clean_email = email.lower().strip()
+
+        # Check existing user
+        existing_user = await self.user_service.user_repo.get_by_email(clean_email)
+        if existing_user is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email address is already registered."
+            )
+
+        # 1. Organization creation or lookup
+        clean_org_name = organization_name.strip()
+        slug = re.sub(r"[^a-z0-9]+", "-", clean_org_name.lower()).strip("-")
+        if not slug:
+            slug = f"org-{uuid.uuid4().hex[:8]}"
+
+        org_res = await db.execute(select(Organization).where(Organization.slug == slug))
+        org = org_res.scalar_one_or_none()
+        if not org:
+            org = Organization(
+                name=clean_org_name,
+                slug=slug,
+                description=f"Enterprise tenant for {clean_org_name}",
+                is_active=True
+            )
+            db.add(org)
+            await db.flush()
+
+        # 2. Default Department
+        dept_code = f"EXEC-{uuid.uuid4().hex[:6].upper()}"
+        dept = Department(
+            organization_id=org.id,
+            name="Executive Leadership",
+            code=dept_code,
+            description="Executive and administrative management",
+            is_active=True
+        )
+        db.add(dept)
+        await db.flush()
+
+        # 3. User Creation
+        new_user = User(
+            organization_id=org.id,
+            department_id=dept.id,
+            email=clean_email,
+            hashed_password=get_password_hash(password),
+            first_name=first_name.strip(),
+            last_name=last_name.strip() if last_name else "",
+            is_active=True,
+            is_verified=True,
+            is_superuser=True,
+        )
+        db.add(new_user)
+        await db.flush()
+
+        # 4. Role Assignment
+        role_res = await db.execute(select(Role).where(Role.name == "Super Administrator"))
+        admin_role = role_res.scalar_one_or_none()
+        if admin_role:
+            user_role = UserRole(user_id=new_user.id, role_id=admin_role.id)
+            db.add(user_role)
+            await db.flush()
+
+        await db.commit()
+        await db.refresh(new_user)
+
+        access_token = create_access_token(subject=new_user.email)
+        refresh_token = create_refresh_token(subject=new_user.email)
+
+        return {
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": "Bearer",
+            "user": {
+                "id": str(new_user.id),
+                "email": new_user.email,
+                "first_name": new_user.first_name,
+                "last_name": new_user.last_name,
+                "is_superuser": new_user.is_superuser,
+                "is_verified": new_user.is_verified,
+                "is_active": new_user.is_active,
+                "organization_id": str(new_user.organization_id),
+                "department_id": str(new_user.department_id),
+                "roles": ["Super Administrator"],
+                "permissions": ["permissions.manage", "roles.manage"],
             }
         }
 
@@ -100,4 +233,81 @@ class AuthService:
         return {
             "access_token": access_token,
             "token_type": "Bearer"
+        }
+
+    async def request_password_reset(self, email: str) -> dict:
+        clean_email = email.lower().strip()
+        user = await self.user_service.user_repo.get_by_email(clean_email)
+
+        generic_msg = (
+            "If an account exists for that email address, password reset instructions have been sent."
+        )
+        if not user or not user.is_active:
+            return {"success": True, "message": generic_msg, "dev_reset_url": None}
+
+        reset_token = create_password_reset_token(subject=user.email)
+        frontend_base = str(settings.FRONTEND_URL).rstrip("/")
+        reset_url = f"{frontend_base}/reset-password?token={reset_token}"
+
+        if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
+            try:
+                msg = EmailMessage()
+                msg["Subject"] = f"{settings.APP_NAME} — Password Reset Instructions"
+                msg["From"] = f"{settings.EMAIL_FROM_NAME} <{settings.EMAIL_FROM_ADDRESS}>"
+                msg["To"] = user.email
+                msg.set_content(
+                    f"Hello {user.first_name},\n\n"
+                    f"Use the following link within {settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES} minutes to reset your password:\n"
+                    f"{reset_url}\n\n"
+                    f"If you did not request this, you can safely ignore this email."
+                )
+                with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
+                    if settings.SMTP_USE_TLS:
+                        server.starttls()
+                    server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+                    server.send_message(msg)
+            except Exception as exc:
+                logger.warning(f"Failed to send password reset email to {user.email}: {exc}")
+        else:
+            logger.info(f"[Password Reset] Generated reset link for {user.email}: {reset_url}")
+
+        return {
+            "success": True,
+            "message": generic_msg,
+            "dev_reset_url": reset_url if settings.ENVIRONMENT in ("local", "development") else None,
+        }
+
+    async def reset_password(self, token: str, new_password: str) -> dict:
+        if len(new_password) < 6:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="New password must be at least 6 characters long.",
+            )
+
+        try:
+            payload = decode_password_reset_token(token)
+            email = payload.get("sub")
+            if not email:
+                raise InvalidTokenError("Missing token subject.")
+        except InvalidTokenError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid or expired password reset token.",
+            )
+
+        user = await self.user_service.user_repo.get_by_email(email)
+        if not user or not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="User account not found or inactive.",
+            )
+
+        db = self.user_service.user_repo.db
+        user.hashed_password = get_password_hash(new_password)
+        db.add(user)
+        await db.commit()
+
+        return {
+            "success": True,
+            "message": "Your password has been reset successfully. You can now sign in.",
         }

@@ -28,8 +28,11 @@ import {
   useSendAiMessage,
   useDeleteAiSession,
 } from '@/hooks/useAi'
+import { useQueryClient } from '@tanstack/react-query'
+import { streamChatMessageApi } from '@/api/ai'
 import { useAuthStore } from '@/store/authStore'
 import { MarkdownRenderer } from '@/components/ui/markdown-renderer'
+import { useToast } from '@/components/providers/toast-provider'
 
 const QUICK_PROMPTS = [
   {
@@ -67,8 +70,13 @@ const QUICK_PROMPTS = [
 export default function AiAssistantPage() {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
   const [inputMessage, setInputMessage] = useState('')
+  const [isStreaming, setIsStreaming] = useState(false)
+  const [optimisticUserMsg, setOptimisticUserMsg] = useState<string | null>(null)
+  const [streamingContent, setStreamingContent] = useState('')
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const user = useAuthStore((state) => state.user)
+  const queryClient = useQueryClient()
+  const toast = useToast()
 
   const { data: sessions = [], isLoading: isLoadingSessions } = useAiChatSessions()
   const { data: messages = [], isLoading: isLoadingMessages } = useAiChatHistory(selectedSessionId)
@@ -85,23 +93,59 @@ export default function AiAssistantPage() {
   // Scroll to bottom on new messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, sendMutation.isPending])
+  }, [messages, sendMutation.isPending, streamingContent, optimisticUserMsg])
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputMessage).trim()
-    if (!text || sendMutation.isPending) return
+    if (!text || sendMutation.isPending || isStreaming) return
 
     setInputMessage('')
+    setOptimisticUserMsg(text)
+    setStreamingContent('')
+    setIsStreaming(true)
+
+    let resolvedSessionId = selectedSessionId
     try {
-      const res = await sendMutation.mutateAsync({
-        message: text,
-        sessionId: selectedSessionId || undefined,
-      })
-      if (!selectedSessionId && res.sessionId) {
-        setSelectedSessionId(res.sessionId)
+      const res = await streamChatMessageApi(
+        {
+          message: text,
+          sessionId: selectedSessionId || undefined,
+        },
+        {
+          onSession: (sid) => {
+            if (!resolvedSessionId) {
+              resolvedSessionId = sid
+              setSelectedSessionId(sid)
+            }
+          },
+          onDelta: (delta) => {
+            setStreamingContent((prev) => prev + delta)
+          },
+        }
+      )
+
+      const finalSessionId = res?.sessionId || resolvedSessionId
+      if (finalSessionId) {
+        await queryClient.invalidateQueries({ queryKey: ['ai-chat', finalSessionId] })
       }
+      await queryClient.invalidateQueries({ queryKey: ['ai-sessions'] })
     } catch (err) {
-      console.error('Failed to send AI message:', err)
+      console.warn('SSE stream unavailable, falling back to standard request:', err)
+      try {
+        const res = await sendMutation.mutateAsync({
+          message: text,
+          sessionId: selectedSessionId || undefined,
+        })
+        if (!selectedSessionId && res.sessionId) {
+          setSelectedSessionId(res.sessionId)
+        }
+      } catch (fallbackErr: any) {
+        toast.error(fallbackErr?.message || 'Failed to get AI Copilot response.')
+      }
+    } finally {
+      setIsStreaming(false)
+      setOptimisticUserMsg(null)
+      setStreamingContent('')
     }
   }
 
@@ -133,6 +177,8 @@ export default function AiAssistantPage() {
           {/* New Chat Button */}
           <div className="p-3 border-b border-sky-100 dark:border-sky-950">
             <button
+              type="button"
+              suppressHydrationWarning
               onClick={handleStartNewChat}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-sky-700 transition-all cursor-pointer"
             >
@@ -172,6 +218,8 @@ export default function AiAssistantPage() {
                       <span className="truncate">{sess.title}</span>
                     </div>
                     <button
+                      type="button"
+                      suppressHydrationWarning
                       onClick={(e) => handleDeleteSession(e, sess.id)}
                       className="opacity-0 group-hover:opacity-100 p-1 hover:text-rose-600 rounded transition-opacity"
                       title="Delete chat"
@@ -211,6 +259,8 @@ export default function AiAssistantPage() {
 
             <div className="flex items-center gap-2">
               <button
+                type="button"
+                suppressHydrationWarning
                 onClick={handleStartNewChat}
                 className="md:hidden flex items-center gap-1 rounded-lg border border-sky-200 dark:border-sky-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200"
               >
@@ -247,6 +297,8 @@ export default function AiAssistantPage() {
                     return (
                       <button
                         key={idx}
+                        type="button"
+                        suppressHydrationWarning
                         onClick={() => handleSendMessage(qp.prompt)}
                         className="group flex flex-col justify-between rounded-xl border border-sky-200/70 dark:border-sky-900/60 bg-white dark:bg-[#0F172A] p-3 hover:border-sky-400 hover:bg-sky-50/50 dark:hover:bg-sky-950/40 transition-all text-left cursor-pointer shadow-2xs"
                       >
@@ -321,8 +373,38 @@ export default function AiAssistantPage() {
               })
             )}
 
-            {/* Assistant Loading Indicator */}
-            {sendMutation.isPending && (
+            {/* Optimistic User Message & Live Streaming Assistant Response */}
+            {isStreaming && optimisticUserMsg && (
+              <div className="space-y-4">
+                <div className="flex items-start gap-3 flex-row-reverse">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-semibold bg-sky-600 text-white shadow-xs">
+                    <User size={15} />
+                  </div>
+                  <div className="max-w-[88%] md:max-w-[80%] rounded-2xl px-4 py-3 shadow-xs bg-gradient-to-r from-sky-600 to-blue-600 text-white rounded-tr-xs font-medium">
+                    <p className="text-xs md:text-sm whitespace-pre-wrap">{optimisticUserMsg}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-100 dark:bg-sky-950 border border-sky-200 dark:border-sky-800 text-sky-600 dark:text-sky-300">
+                    <Bot size={15} />
+                  </div>
+                  <div className="max-w-[88%] md:max-w-[80%] rounded-2xl rounded-tl-xs bg-white dark:bg-[#0F172A] border border-sky-100 dark:border-sky-900/60 px-4 py-3 shadow-xs">
+                    {streamingContent ? (
+                      <MarkdownRenderer content={streamingContent} />
+                    ) : (
+                      <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                        <Loader2 size={13} className="animate-spin text-sky-600" />
+                        <span>Querying live database & streaming response...</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Fallback Mutation Loading Indicator */}
+            {sendMutation.isPending && !isStreaming && (
               <motion.div
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -356,8 +438,10 @@ export default function AiAssistantPage() {
               />
               <div className="flex items-center gap-1.5 pr-2">
                 <button
+                  type="button"
+                  suppressHydrationWarning
                   onClick={() => handleSendMessage()}
-                  disabled={!inputMessage.trim() || sendMutation.isPending}
+                  disabled={!inputMessage.trim() || sendMutation.isPending || isStreaming}
                   className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-600 text-white disabled:opacity-40 hover:bg-sky-700 transition-all cursor-pointer shadow-xs"
                   title="Send message (Enter)"
                 >

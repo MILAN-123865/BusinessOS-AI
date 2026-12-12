@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AppLayout } from '@/components/layout/app-layout'
 import { ChatSidebar } from '@/components/chat/ChatSidebar'
 import { ChatWindow } from '@/components/chat/ChatWindow'
@@ -15,6 +15,12 @@ export default function ChatPage() {
   // Assuming useAuth provides the current user
   const { user } = useAuth()
   const currentUserId = user?.id || 'current-user-id'
+
+  useEffect(() => {
+    if (!activeChannelId && channels.length > 0) {
+      setActiveChannelId(channels[0].id)
+    }
+  }, [activeChannelId, channels])
 
   const activeChannel = channels.find(c => c.id === activeChannelId) || null
 

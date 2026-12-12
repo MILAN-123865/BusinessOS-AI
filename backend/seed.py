@@ -13,6 +13,7 @@ from sqlalchemy import text
 from app.config.settings import settings
 from app.core.security import get_password_hash
 from app.config.database import Base
+import app.models  # noqa: F401 - register all SQLAlchemy models on Base.metadata
 from app.models.organization import Organization
 from app.models.department import Department
 from app.models.user import User
@@ -583,9 +584,25 @@ async def seed_data():
         # 7. Real Sales Orders & Financial Invoices
         print(f"[*] Seeding {len(REAL_ORDERS_SAMPLE)} Real Sales Invoices & Customer Orders...")
         total_revenue_acc = 0.0
-        for ord_id, cust_code, emp_id, ord_date_str, total_amt in REAL_ORDERS_SAMPLE:
+        now_utc = datetime.now(timezone.utc)
+        total_orders = len(REAL_ORDERS_SAMPLE)
+        for idx, (ord_id, cust_code, emp_id, _ord_date_str, total_amt) in enumerate(REAL_ORDERS_SAMPLE):
             cust_client = clients_map.get(cust_code)
             sales_rep = users_map.get(emp_id, admin_user)
+            days_ago = total_orders - 1 - idx
+            order_dt = (now_utc - timedelta(days=days_ago)).replace(
+                hour=14, minute=30, second=0, microsecond=0
+            )
+            inv_status = (
+                "Paid"
+                if idx < total_orders - 12
+                else ("Pending" if idx < total_orders - 3 else "Overdue")
+            )
+            due_dt = (
+                order_dt.date() - timedelta(days=5)
+                if inv_status == "Overdue"
+                else order_dt.date() + timedelta(days=30)
+            )
             
             # Order
             order = Order(
@@ -594,8 +611,8 @@ async def seed_data():
                 customer_id=cust_client.id if cust_client else None,
                 order_number=f"ORD-{ord_id}",
                 total_amount=total_amt,
-                status="Delivered",
-                order_date=datetime.strptime(ord_date_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                status="Delivered" if idx < total_orders - 4 else "Processing",
+                order_date=order_dt
             )
             db.add(order)
 
@@ -604,10 +621,10 @@ async def seed_data():
                 id=uuid.uuid4(),
                 organization_id=org_id,
                 client_id=cust_client.id if cust_client else None,
-                invoice_number=f"INV-1996-{ord_id}",
+                invoice_number=f"INV-{order_dt.year}-{ord_id}",
                 amount=total_amt,
-                status="Paid",
-                due_date=date(1996, 12, 31)
+                status=inv_status,
+                due_date=due_dt
             )
             db.add(inv)
             total_revenue_acc += total_amt

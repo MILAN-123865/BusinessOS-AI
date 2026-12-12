@@ -101,25 +101,46 @@
 
 ### Prerequisites
 - Node.js 18+ & npm
-- Python 3.10+
+- Python 3.10+ (Python 3.13 supported)
 
-### 1. Start the Backend API
+### Unified 1-Command Startup (Recommended)
+From the root repository directory:
+```bash
+# Start both Backend (FastAPI on 8000) and Frontend (Next.js on 3000) concurrently
+npm run dev
+
+# Run automated tests (15/15 test suite)
+npm test
+
+# Run frontend type-check & lint
+npm run lint
+
+# Build production bundle
+npm run build
+```
+
+- Web App: [`http://localhost:3000`](http://localhost:3000)
+- Backend Swagger API Docs: [`http://127.0.0.1:8000/docs`](http://127.0.0.1:8000/docs)
+
+---
+
+### Manual Service Startup
+
+#### 1. Backend API (FastAPI)
 ```bash
 cd backend
 python -m venv .venv
-.\.venv\Scripts\activate  # On Windows (or source .venv/bin/activate on Linux/Mac)
+.\.venv\Scripts\activate  # Windows (or: source .venv/bin/activate on Linux/macOS)
 pip install -r requirements.txt
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
-- API Docs (Swagger UI): [`http://127.0.0.1:8000/docs`](http://127.0.0.1:8000/docs)
 
-### 2. Start the Frontend Application
+#### 2. Frontend Application (Next.js 16)
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-- Open Application: [`http://localhost:3000`](http://localhost:3000)
 
 ---
 

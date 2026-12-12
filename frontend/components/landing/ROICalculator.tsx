@@ -64,6 +64,7 @@ export function ROICalculator() {
               <input
                 id="teamSize"
                 type="range"
+                suppressHydrationWarning
                 min="10"
                 max="1000"
                 step="10"
@@ -86,6 +87,7 @@ export function ROICalculator() {
               <input
                 id="hourlyCost"
                 type="range"
+                suppressHydrationWarning
                 min="300"
                 max="5000"
                 step="100"
@@ -108,6 +110,7 @@ export function ROICalculator() {
               <input
                 id="hoursSaved"
                 type="range"
+                suppressHydrationWarning
                 min="1"
                 max="15"
                 step="1"

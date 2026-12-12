@@ -39,6 +39,8 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { ExportDropdown } from '@/components/ui/export-dropdown'
+import { useConfirm } from '@/components/providers/confirm-provider'
+import { useToast } from '@/components/providers/toast-provider'
 
 const CLIENT_EXPORT_COLUMNS = [
   { header: 'Company Name', key: 'company_name' },
@@ -83,6 +85,8 @@ type ContactFormValues = z.infer<typeof contactSchema>
 
 export default function ClientsPage() {
   const user = useAuthStore((state) => state.user)
+  const confirm = useConfirm()
+  const toast = useToast()
 
   // React Query queries and mutations
   const { data: clients = [], isLoading: clientsLoading, isError: clientsError } = useClients()
@@ -182,14 +186,22 @@ export default function ClientsPage() {
   }
 
   const handleDeleteClient = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete client '${name}'?`)) return
+    const ok = await confirm({
+      title: 'Delete Client',
+      description: `Are you sure you want to delete client '${name}'?`,
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
     setSuccessMsg(null)
     setErrorMsg(null)
     try {
       await deleteClientMutation.mutateAsync(id)
       setSuccessMsg(`Client '${name}' deleted successfully.`)
+      toast.success(`Client '${name}' deleted.`)
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Client deletion failed.')
+      const msg = err.response?.data?.detail || 'Client deletion failed.'
+      setErrorMsg(msg)
+      toast.error(msg)
     }
   }
 
@@ -243,7 +255,12 @@ export default function ClientsPage() {
 
   const handleDeleteContact = async (contactId: string, name: string) => {
     if (!activeContactsClient) return
-    if (!confirm(`Delete contact '${name}'?`)) return
+    const ok = await confirm({
+      title: 'Delete Contact',
+      description: `Delete contact '${name}'?`,
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
     setSuccessMsg(null)
     setErrorMsg(null)
     try {
@@ -252,10 +269,13 @@ export default function ClientsPage() {
         contactId,
       })
       setSuccessMsg(`Contact '${name}' deleted successfully.`)
+      toast.success(`Contact '${name}' deleted.`)
       const updatedClient = clients.find((c) => c.id === activeContactsClient.id)
       if (updatedClient) setActiveContactsClient(updatedClient)
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Contact deletion failed.')
+      const msg = err.response?.data?.detail || 'Contact deletion failed.'
+      setErrorMsg(msg)
+      toast.error(msg)
     }
   }
 

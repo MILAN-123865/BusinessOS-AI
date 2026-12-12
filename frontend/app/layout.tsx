@@ -5,6 +5,8 @@ import { QueryProvider } from '@/components/providers/query-provider'
 import { AuthGuard } from '@/components/providers/auth-guard'
 import { PermissionProvider } from '@/components/providers/permission-provider'
 import { ThemeProvider } from '@/components/providers/theme-provider'
+import { ToastProvider } from '@/components/providers/toast-provider'
+import { ConfirmProvider } from '@/components/providers/confirm-provider'
 
 export const metadata: Metadata = {
   title: 'BusinessOS AI',
@@ -37,14 +39,18 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className="font-sans bg-background text-foreground antialiased selection:bg-primary/15 selection:text-primary">
+      <body suppressHydrationWarning className="font-sans bg-background text-foreground antialiased selection:bg-primary/15 selection:text-primary">
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
           <QueryProvider>
-            <PermissionProvider>
-              <AuthGuard>
-                {children}
-              </AuthGuard>
-            </PermissionProvider>
+            <ToastProvider>
+              <ConfirmProvider>
+                <PermissionProvider>
+                  <AuthGuard>
+                    {children}
+                  </AuthGuard>
+                </PermissionProvider>
+              </ConfirmProvider>
+            </ToastProvider>
           </QueryProvider>
         </ThemeProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}

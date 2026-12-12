@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   DollarSign,
@@ -27,6 +27,7 @@ import { AppLayout } from '@/components/layout/app-layout'
 import { ExportDropdown } from '@/components/ui/export-dropdown'
 import { printCorporateInvoice, InvoiceData, InvoiceLineItem } from '@/lib/invoice-pdf'
 import { PaymentModal } from '@/components/finance/payment-modal'
+import { useInvoices, useCreateInvoice } from '@/hooks/useFinance'
 
 
 const SAMPLE_INVOICES: InvoiceData[] = [
@@ -177,6 +178,59 @@ export default function FinancePage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('ALL')
 
+  const { data: dbInvoices } = useInvoices()
+  const createInvoiceMutation = useCreateInvoice()
+
+  useEffect(() => {
+    if (dbInvoices && dbInvoices.length > 0) {
+      const mappedInvoices: InvoiceData[] = dbInvoices.map((inv) => {
+        const subtotal = Number(inv.amount) || 0
+        const taxRate = 0.08
+        const taxAmount = Number((subtotal * taxRate).toFixed(2))
+        const totalAmount = Number((subtotal + taxAmount).toFixed(2))
+
+        return {
+          invoiceNumber: inv.invoice_number,
+          issueDate: inv.issue_date || (inv.created_at ? inv.created_at.split('T')[0] : '2026-09-30'),
+          dueDate: inv.due_date || '2026-12-31',
+          status: (inv.status === 'Paid' || inv.status === 'Pending' || inv.status === 'Overdue' ? inv.status : 'Pending') as any,
+          client: {
+            name: inv.client?.company_name || 'Enterprise Client',
+            code: inv.client?.client_code || 'CLNT',
+            address: inv.client?.address || 'Corporate Headquarters',
+            city: inv.client?.city || 'Enterprise Hub',
+            country: inv.client?.country || 'USA',
+            email: inv.client?.email || 'billing@enterprise.com',
+            phone: inv.client?.phone || '+1 (555) 019-2834',
+          },
+          organization: {
+            name: 'Northwind Traders Enterprise',
+            address: 'One Microsoft Way, Redmond, WA 98052',
+            email: 'billing@northwind.com',
+            phone: '+1 (800) 555-0199',
+            taxNumber: 'US-94-2849102',
+          },
+          items: [
+            {
+              id: '1',
+              description: `Enterprise Order & Services (${inv.invoice_number})`,
+              quantity: 1,
+              unitPrice: subtotal,
+              total: subtotal,
+            },
+          ],
+          subtotal,
+          taxRate,
+          taxAmount,
+          discount: 0,
+          totalAmount,
+          notes: `Northwind corporate billing record #${inv.invoice_number}.`,
+        }
+      })
+      setInvoices(mappedInvoices)
+    }
+  }, [dbInvoices])
+
   // Create Invoice Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [clientName, setClientName] = useState('')
@@ -284,6 +338,12 @@ export default function FinancePage() {
     }
 
     setInvoices((prev) => [newInvoice, ...prev])
+    createInvoiceMutation.mutate({
+      invoice_number: newInvoice.invoiceNumber,
+      amount: totalAmount,
+      status: 'Pending',
+      due_date: newInvoice.dueDate,
+    })
     setIsCreateOpen(false)
     setClientName('')
     setClientEmail('')

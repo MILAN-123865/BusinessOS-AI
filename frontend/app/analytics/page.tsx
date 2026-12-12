@@ -56,6 +56,28 @@ const itemVariants = {
 }
 
 const PIE_COLORS = ['#6366F1', '#10B981', '#F59E0B', '#EC4899', '#3B82F6', '#8B5CF6']
+const BAR_BG_CLASSES = ['bg-indigo-500', 'bg-emerald-500', 'bg-amber-500', 'bg-pink-500', 'bg-blue-500', 'bg-violet-500']
+
+const TRAFFIC_LABEL_MAP: Record<string, string> = {
+  organic: 'Organic Search',
+  direct: 'Direct Referral',
+  social: 'Paid Social',
+  email: 'Email Campaign',
+  referral: 'Partner Referral',
+}
+
+function buildTrafficChannels(sources?: Record<string, number>) {
+  const entries = Object.entries(sources || {}).filter(([, val]) => Number(val) > 0)
+  if (entries.length === 0) {
+    return []
+  }
+  const total = entries.reduce((sum, [, val]) => sum + Number(val), 0) || 1
+  return entries.map(([key, val], idx) => ({
+    name: TRAFFIC_LABEL_MAP[key.toLowerCase()] || key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+    value: Math.round((Number(val) / total) * 100),
+    barColor: BAR_BG_CLASSES[idx % BAR_BG_CLASSES.length],
+  }))
+}
 
 export default function AnalyticsPage() {
   const [period, setPeriod] = useState<AnalyticsFilterParams['period']>('month')
@@ -382,65 +404,69 @@ export default function AnalyticsPage() {
                 </CardHeader>
 
                 <CardContent className="h-80 pt-2 flex flex-col justify-between">
-                  <div className="h-44 relative">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={[
-                            { name: 'Organic Search', value: 45 },
-                            { name: 'Direct Referral', value: 28 },
-                            { name: 'Paid Social', value: 17 },
-                            { name: 'Email Campaign', value: 10 },
-                          ]}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={46}
-                          outerRadius={68}
-                          paddingAngle={4}
-                          dataKey="value"
-                        >
-                          {[0, 1, 2, 3].map((i) => (
-                            <Cell key={`c-${i}`} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                          ))}
-                        </Pie>
-                        <Tooltip
-                          content={({ active, payload }) => {
-                            if (active && payload && payload.length) {
-                              const item = payload[0]
-                              return (
-                                <div className="rounded-xl border border-border bg-background p-2 text-xs shadow-md">
-                                  <span className="font-semibold">{item.name}</span>: {item.value}%
-                                </div>
-                              )
-                            }
-                            return null
-                          }}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  {/* Acquisition Progress Bars */}
-                  <div className="space-y-2 pt-2 border-t border-border/40">
-                    {[
-                      { label: 'Organic Search', pct: 45, color: 'bg-indigo-500' },
-                      { label: 'Direct Referral', pct: 28, color: 'bg-emerald-500' },
-                      { label: 'Paid Social', pct: 17, color: 'bg-amber-500' },
-                      { label: 'Email Campaign', pct: 10, color: 'bg-pink-500' },
-                    ].map((channel, i) => (
-                      <div key={i} className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">{channel.label}</span>
-                        <div className="flex items-center gap-2">
-                          <div className="w-24 h-1.5 rounded-full bg-muted overflow-hidden">
-                            <div className={`h-full ${channel.color}`} style={{ width: `${channel.pct}%` }} />
-                          </div>
-                          <span className="font-mono font-semibold text-foreground w-7 text-right">
-                            {channel.pct}%
-                          </span>
+                  {(() => {
+                    const channels = buildTrafficChannels(analytics.traffic_sources)
+                    if (channels.length === 0) {
+                      return (
+                        <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                          No traffic source breakdown recorded for this period.
                         </div>
-                      </div>
-                    ))}
-                  </div>
+                      )
+                    }
+                    return (
+                      <>
+                        <div className="h-44 relative">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <PieChart>
+                              <Pie
+                                data={channels}
+                                cx="50%"
+                                cy="50%"
+                                innerRadius={46}
+                                outerRadius={68}
+                                paddingAngle={4}
+                                dataKey="value"
+                              >
+                                {channels.map((_, i) => (
+                                  <Cell key={`c-${i}`} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                                ))}
+                              </Pie>
+                              <Tooltip
+                                content={({ active, payload }) => {
+                                  if (active && payload && payload.length) {
+                                    const item = payload[0]
+                                    return (
+                                      <div className="rounded-xl border border-border bg-background p-2 text-xs shadow-md">
+                                        <span className="font-semibold">{item.name}</span>: {item.value}%
+                                      </div>
+                                    )
+                                  }
+                                  return null
+                                }}
+                              />
+                            </PieChart>
+                          </ResponsiveContainer>
+                        </div>
+
+                        {/* Acquisition Progress Bars */}
+                        <div className="space-y-2 pt-2 border-t border-border/40">
+                          {channels.map((channel, i) => (
+                            <div key={i} className="flex items-center justify-between text-xs">
+                              <span className="text-muted-foreground">{channel.name}</span>
+                              <div className="flex items-center gap-2">
+                                <div className="w-24 h-1.5 rounded-full bg-muted overflow-hidden">
+                                  <div className={`h-full ${channel.barColor}`} style={{ width: `${channel.value}%` }} />
+                                </div>
+                                <span className="font-mono font-semibold text-foreground w-7 text-right">
+                                  {channel.value}%
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )
+                  })()}
                 </CardContent>
               </Card>
             </div>

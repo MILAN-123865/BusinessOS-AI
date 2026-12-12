@@ -204,6 +204,8 @@ export function ProductCockpit() {
                   {PRESET_AI_QUERIES.map((q, i) => (
                     <button
                       key={i}
+                      type="button"
+                      suppressHydrationWarning
                       onClick={() => handleAskAI(q)}
                       className="text-left text-xs font-medium text-[#475569] hover:text-[#0284C7] py-1 transition-colors cursor-pointer"
                     >
@@ -234,6 +236,7 @@ export function ProductCockpit() {
                 <div className="relative pt-2">
                   <input
                     type="text"
+                    suppressHydrationWarning
                     value={userQuery}
                     onChange={(e) => setUserQuery(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && userQuery.trim() && handleAskAI(userQuery)}
@@ -241,6 +244,8 @@ export function ProductCockpit() {
                     className="w-full bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl px-3.5 py-2.5 text-xs text-[#0F172A] placeholder-[#94A3B8] focus:outline-none focus:border-[#0284C7] focus:ring-2 focus:ring-[#0284C7]/20 pr-9"
                   />
                   <button
+                    type="button"
+                    suppressHydrationWarning
                     onClick={() => userQuery.trim() && handleAskAI(userQuery)}
                     className="absolute right-3 top-4 text-[#0284C7] hover:text-[#0369A1] cursor-pointer"
                   >

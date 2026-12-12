@@ -29,6 +29,7 @@ class EnterpriseAuthContextMiddleware(BaseHTTPMiddleware):
             f"{settings.API_V1_PREFIX}/auth/register",
             f"{settings.API_V1_PREFIX}/auth/refresh",
             f"{settings.API_V1_PREFIX}/auth/forgot-password",
+            f"{settings.API_V1_PREFIX}/auth/reset-password",
             f"{settings.API_V1_PREFIX}/openapi.json",
             "/openapi.json",
             "/docs",

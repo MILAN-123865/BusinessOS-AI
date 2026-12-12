@@ -1,6 +1,6 @@
 'use client'
 
-import EditMeetingPage from '@/pages/EditMeetingPage'
+import EditMeetingPage from '@/components/meetings/EditMeetingPage'
 
 export default function AppEditMeetingPage() {
   return <EditMeetingPage />

@@ -6,8 +6,9 @@ from sqlalchemy.future import select
 from sqlalchemy import desc, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from datetime import datetime, timezone
 from app.dependencies.database import get_db_session
-from app.models.notification import Notification
+from app.models.notification import Notification, NotificationPreference
 from app.models.user import User
 from app.dependencies.auth import get_current_active_user
 
@@ -117,36 +118,54 @@ async def delete_notification(
     return {"success": True, "message": "Notification deleted."}
 
 
+async def _get_or_create_prefs(db: AsyncSession, user_id: UUID) -> NotificationPreference:
+    res = await db.execute(select(NotificationPreference).where(NotificationPreference.user_id == user_id))
+    pref = res.scalar_one_or_none()
+    if pref:
+        return pref
+    pref = NotificationPreference(user_id=user_id)
+    db.add(pref)
+    await db.commit()
+    await db.refresh(pref)
+    return pref
+
+
+def _serialize_prefs(pref: NotificationPreference) -> dict:
+    return {
+        "email_notifications": bool(pref.email_notifications),
+        "push_notifications": bool(pref.push_notifications),
+        "sms_notifications": bool(pref.sms_notifications),
+        "in_app_notifications": bool(pref.in_app_notifications),
+        "muted_types": pref.muted_types or [],
+        "digest_frequency": pref.digest_frequency or "Immediate",
+    }
+
+
 @router.get("/notification-preferences")
 async def get_notification_preferences(
+    db: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_active_user)
 ):
-    return {
-        "success": True,
-        "data": {
-            "email_notifications": True,
-            "push_notifications": True,
-            "sms_notifications": False,
-            "in_app_notifications": True,
-            "muted_types": [],
-            "digest_frequency": "Immediate"
-        }
-    }
+    pref = await _get_or_create_prefs(db, current_user.id)
+    return {"success": True, "data": _serialize_prefs(pref)}
 
 
 @router.patch("/notification-preferences")
 async def update_notification_preferences(
     payload: Dict[str, Any],
+    db: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_active_user)
 ):
-    return {
-        "success": True,
-        "data": {
-            "email_notifications": payload.get("email_notifications", True),
-            "push_notifications": payload.get("push_notifications", True),
-            "sms_notifications": payload.get("sms_notifications", False),
-            "in_app_notifications": payload.get("in_app_notifications", True),
-            "muted_types": payload.get("muted_types", []),
-            "digest_frequency": payload.get("digest_frequency", "Immediate")
-        }
-    }
+    pref = await _get_or_create_prefs(db, current_user.id)
+    for field in ("email_notifications", "push_notifications", "sms_notifications", "in_app_notifications"):
+        if field in payload:
+            setattr(pref, field, bool(payload[field]))
+    if "muted_types" in payload and isinstance(payload["muted_types"], list):
+        pref.muted_types = list(payload["muted_types"])
+    if "digest_frequency" in payload and isinstance(payload["digest_frequency"], str):
+        pref.digest_frequency = payload["digest_frequency"]
+    pref.updated_at = datetime.now(timezone.utc)
+    db.add(pref)
+    await db.commit()
+    await db.refresh(pref)
+    return {"success": True, "data": _serialize_prefs(pref)}

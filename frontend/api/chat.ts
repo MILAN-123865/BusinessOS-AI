@@ -1,9 +1,18 @@
 import { api } from '../services/axios'
-import { ChatChannel, ChatMessage, ChatListResponse, ChatMessagesResponse, SendMessagePayload } from '../types/chat'
+import { ChatChannel, ChatMessage, ChatListResponse, ChatMessagesResponse, SendMessagePayload, ChatType } from '../types/chat'
 
 export const getChatChannelsApi = async (): Promise<ChatChannel[]> => {
   const response = await api.get<{ success: boolean; data: ChatListResponse }>('/chats')
   return response.data.data.channels
+}
+
+export const createChatChannelApi = async (payload: {
+  name: string
+  type?: ChatType
+  participant_ids?: string[]
+}): Promise<ChatChannel> => {
+  const response = await api.post<{ success: boolean; data: ChatChannel }>('/chats', payload)
+  return response.data.data
 }
 
 export const getChatMessagesApi = async (channelId: string, cursor?: string): Promise<ChatMessagesResponse> => {

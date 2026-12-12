@@ -27,7 +27,9 @@ DEFAULT_ENTERPRISE_KNOWLEDGE_DOCS = [
             "- All customer and financial records must be encrypted in transit (TLS 1.3) and at rest (AES-256).\n"
             "- Audit logs are immutable and streamed in real-time to the central compliance ledger."
         ),
-        "tags": ["security", "iso27001", "rbac", "encryption", "compliance"]
+        "tags": ["security", "iso27001", "rbac", "encryption", "compliance"],
+        "version": "v3.2",
+        "updatedAt": "2026-09-12"
     },
     {
         "id": "kb_hr_02",
@@ -43,7 +45,9 @@ DEFAULT_ENTERPRISE_KNOWLEDGE_DOCS = [
             "with a refresh cycle every 24 months.\n"
             "4. PERFORMANCE REVIEWS: Conducted semi-annually in June and December via the Performance Review module."
         ),
-        "tags": ["hr", "onboarding", "hybrid", "remote", "stipend", "reviews"]
+        "tags": ["hr", "onboarding", "hybrid", "remote", "stipend", "reviews"],
+        "version": "v2.4",
+        "updatedAt": "2026-08-20"
     },
     {
         "id": "kb_fin_03",
@@ -57,7 +61,9 @@ DEFAULT_ENTERPRISE_KNOWLEDGE_DOCS = [
             "$250/night in standard metros. All expense claims must include itemized receipts submitted within 30 days.\n"
             "3. DISCOUNTS: Early payment discount of 2% applies if settled within 10 calendar days (2/10 Net 30)."
         ),
-        "tags": ["finance", "invoices", "expenses", "reimbursement", "travel", "discounts"]
+        "tags": ["finance", "invoices", "expenses", "reimbursement", "travel", "discounts"],
+        "version": "v4.0",
+        "updatedAt": "2026-09-28"
     },
     {
         "id": "kb_ops_04",
@@ -71,7 +77,9 @@ DEFAULT_ENTERPRISE_KNOWLEDGE_DOCS = [
             "Orders exceeding $10,000 require VP or CFO sign-off.\n"
             "3. AUDIT RECONCILIATION: Physical stock takes are conducted monthly across all fulfillment centers."
         ),
-        "tags": ["operations", "warehouse", "inventory", "stock", "purchase_orders"]
+        "tags": ["operations", "warehouse", "inventory", "stock", "purchase_orders"],
+        "version": "v1.8",
+        "updatedAt": "2026-09-05"
     }
 ]
 
@@ -114,7 +122,9 @@ class RAGService:
             "category": category,
             "summary": summary or (content[:150] + "..."),
             "content": content,
-            "tags": tags or []
+            "tags": tags or [],
+            "version": "v1.0",
+            "updatedAt": datetime.now(timezone.utc).date().isoformat()
         }
         # Update or append
         for i, existing in enumerate(self._corpus):
@@ -124,40 +134,64 @@ class RAGService:
         self._corpus.append(doc)
         return doc
 
+    def list_documents(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Return all indexed documents, optionally filtered by category."""
+        if category and category != "ALL":
+            return [d for d in self._corpus if d.get("category") == category]
+        return list(self._corpus)
+
     def search(self, query: str, top_k: int = 3, category: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         Executes hybrid semantic search over the enterprise knowledge corpus.
         Combines title match, content TF-IDF, and tag intersection.
         """
+        return self.score_corpus(self._corpus, query=query, top_k=top_k, category=category)
+
+    def score_corpus(
+        self,
+        corpus: List[Dict[str, Any]],
+        query: str,
+        top_k: int = 3,
+        category: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Score an arbitrary list of knowledge document dicts using hybrid TF-IDF + phrase matching."""
         if not query or not query.strip():
-            return self._corpus[:top_k]
+            filtered = [d for d in corpus if not category or d.get("category") == category]
+            return filtered[:top_k]
 
         q_clean = query.strip().lower()
         q_tokens = _tokenize(q_clean)
-        
+
         scored_docs = []
-        for doc in self._corpus:
+        for doc in corpus:
             if category and doc.get("category") != category:
                 continue
 
-            doc_text = f"{doc.get('title', '')} {doc.get('summary', '')} {doc.get('content', '')} {' '.join(doc.get('tags', []))}"
+            title_lower = doc.get("title", "").lower()
+            doc_text = f"{title_lower} {doc.get('summary', '')} {doc.get('content', '')} {' '.join(doc.get('tags', []))}"
             doc_tokens = _tokenize(doc_text)
-            
-            # 1. Exact phrase / title match bonus
+            doc_token_set = set(doc_tokens)
+            title_tokens = set(_tokenize(title_lower))
+
             base_score = 0.0
-            if q_clean in doc.get("title", "").lower():
+            if q_clean in title_lower:
                 base_score += 25.0
             if q_clean in doc.get("content", "").lower():
                 base_score += 15.0
 
-            # 2. Tag match bonus
+            # Reward matching individual query terms in title and overall query coverage
+            matched_q = [q for q in q_tokens if q in doc_token_set]
+            for q in matched_q:
+                if q in title_tokens:
+                    base_score += 12.0
+            coverage_bonus = (len(set(matched_q)) / max(1, len(set(q_tokens)))) * 20.0 if matched_q else 0.0
+
             for t in doc.get("tags", []):
-                if t.lower() in q_clean:
+                if t.lower() in q_clean or t.lower() in q_tokens:
                     base_score += 10.0
 
-            # 3. TF-IDF Token score
             token_score = _compute_tf_idf(q_tokens, doc_tokens, len(doc_tokens))
-            total_score = base_score + token_score
+            total_score = base_score + coverage_bonus + token_score
 
             if total_score > 0.0:
                 scored_docs.append({
@@ -165,12 +199,11 @@ class RAGService:
                     "relevance_score": round(float(total_score), 2)
                 })
 
-        # Sort descending by relevance score
         scored_docs.sort(key=lambda x: x["relevance_score"], reverse=True)
-        
+
         if not scored_docs:
-            # Fallback to returning top documents if no strict match
-            return [{**d, "relevance_score": 0.1} for d in self._corpus[:top_k]]
+            filtered = [d for d in corpus if not category or d.get("category") == category]
+            return [{**d, "relevance_score": 0.1} for d in filtered[:top_k]]
 
         return scored_docs[:top_k]
 

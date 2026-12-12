@@ -1,6 +1,6 @@
 'use client'
 
-import CreateMeetingPage from '@/pages/CreateMeetingPage'
+import CreateMeetingPage from '@/components/meetings/CreateMeetingPage'
 
 export default function AppCreateMeetingPage() {
   return <CreateMeetingPage />

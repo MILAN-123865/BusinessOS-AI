@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   GitMerge,
@@ -30,6 +30,7 @@ import {
   Users,
 } from 'lucide-react'
 import { AppLayout } from '@/components/layout/app-layout'
+import { useWorkflows, useUpdateWorkflowStatus } from '@/hooks/useWorkflow'
 
 interface WorkflowStep {
   id: string
@@ -218,6 +219,28 @@ export default function WorkflowsPage() {
   const [isSimulating, setIsSimulating] = useState(false)
   const [simulationActiveStep, setSimulationActiveStep] = useState<number>(-1)
   const [simulationLogs, setSimulationLogs] = useState<string[]>([])
+
+  const { data: dbWorkflows } = useWorkflows()
+  const updateStatusMutation = useUpdateWorkflowStatus()
+
+  useEffect(() => {
+    if (dbWorkflows && dbWorkflows.length > 0) {
+      setWorkflows((prev) => {
+        const updated = [...prev]
+        for (const bw of dbWorkflows) {
+          const existingIdx = updated.findIndex((w) => w.id === bw.id)
+          if (existingIdx >= 0) {
+            updated[existingIdx] = {
+              ...updated[existingIdx],
+              status: (bw.status === 'ACTIVE' || bw.status === 'PAUSED' ? bw.status : 'ACTIVE') as any,
+              executionsCount: bw.executionCount || updated[existingIdx].executionsCount,
+            }
+          }
+        }
+        return updated
+      })
+    }
+  }, [dbWorkflows])
   
   // Create Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false)
@@ -226,6 +249,12 @@ export default function WorkflowsPage() {
   const [newWfDesc, setNewWfDesc] = useState('')
 
   const handleToggleStatus = (id: string) => {
+    const target = workflows.find((w) => w.id === id)
+    if (target) {
+      const nextStatus = target.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE'
+      updateStatusMutation.mutate({ id, status: nextStatus as any })
+    }
+
     setWorkflows((prev) =>
       prev.map((wf) => {
         if (wf.id === id) {

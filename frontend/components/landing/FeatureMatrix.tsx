@@ -32,6 +32,8 @@ export function FeatureMatrix() {
             return (
               <button
                 key={tab.id}
+                type="button"
+                suppressHydrationWarning
                 onClick={() => setActiveTabId(tab.id)}
                 className={`py-3 px-4 text-xs sm:text-sm font-semibold text-left border-b-2 transition-all cursor-pointer ${
                   isActive

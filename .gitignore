@@ -19,6 +19,7 @@ __pycache__/
 .venv/
 backend/.venv/
 .venv_fresh/
+backend/.venv_fresh/
 env/
 venv/
 ENV/

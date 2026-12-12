@@ -20,5 +20,5 @@ def client():
 
 @pytest.fixture
 def auth_headers():
-    token = create_access_token(data={"sub": "user-test-id", "email": "admin@businessos.internal"})
+    token = create_access_token(subject="admin@example.com")
     return {"Authorization": f"Bearer {token}"}

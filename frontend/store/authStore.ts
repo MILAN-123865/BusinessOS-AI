@@ -82,13 +82,12 @@ export const useAuthStore = create<AuthState>()(
         // Real user check
         if (user?.is_superuser) return true
         
-        // Extract permissions from user.permissions or user.roles if available
+        // Extract permissions from user.permissions if available
         if (user?.permissions && Array.isArray(user.permissions)) {
-          if (user.permissions.includes(permissionName)) return true
+          return user.permissions.includes(permissionName)
         }
 
-        // Fallback default for demo admin or standard authenticated user
-        return true
+        return false
       },
 
       hasAnyPermission: (permissionNames: string[]) => {

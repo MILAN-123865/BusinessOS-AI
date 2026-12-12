@@ -60,6 +60,23 @@ function findPythonExecutable() {
 
 const pythonExe = findPythonExecutable();
 
+const args = process.argv.slice(2);
+
+// Direct backend test execution runner
+if (args.includes('--test-backend')) {
+  console.log(`\x1b[32m[Pytest]\x1b[0m Running backend test suite via ${pythonExe}...\n`);
+  try {
+    execSync(`"${pythonExe}" -m pytest tests/ -v`, {
+      cwd: backendDir,
+      stdio: 'inherit',
+      env: { ...process.env, PYTHONPATH: backendDir }
+    });
+    process.exit(0);
+  } catch (err) {
+    process.exit(err.status || 1);
+  }
+}
+
 console.log('\x1b[1m\x1b[34m====================================================\x1b[0m');
 console.log('\x1b[1m\x1b[36m   BusinessOS AI — Authoritative Enterprise Engine   \x1b[0m');
 console.log('\x1b[1m\x1b[34m====================================================\x1b[0m');
@@ -69,7 +86,6 @@ console.log(`\x1b[32m[Docs]\x1b[0m    Swagger UI:    http://127.0.0.1:8000/docs`
 console.log(`\x1b[32m[Frontend]\x1b[0m Next.js App:  http://localhost:3000`);
 console.log('\x1b[1m\x1b[34m----------------------------------------------------\x1b[0m\n');
 
-const args = process.argv.slice(2);
 const backendOnly = args.includes('--backend-only');
 const frontendOnly = args.includes('--frontend-only');
 

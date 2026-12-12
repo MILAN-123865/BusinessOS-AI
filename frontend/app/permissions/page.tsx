@@ -28,6 +28,8 @@ import {
 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { useConfirm } from '@/components/providers/confirm-provider'
+import { useToast } from '@/components/providers/toast-provider'
 
 const STANDARD_ACTIONS = [
   'read',
@@ -43,6 +45,8 @@ const STANDARD_ACTIONS = [
 
 export default function PermissionsPage() {
   const user = useAuthStore((state) => state.user)
+  const confirm = useConfirm()
+  const toast = useToast()
   const { data: permissions = [], isLoading: permsLoading, isError: permsError } = usePermissions()
   const { data: modules = [] } = usePermissionModules()
   const { data: actions = [] } = usePermissionActions()
@@ -138,14 +142,22 @@ export default function PermissionsPage() {
   }
 
   const handleDeletePerm = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete the permission '${name}'?`)) return
+    const ok = await confirm({
+      title: 'Delete Permission',
+      description: `Are you sure you want to delete the permission '${name}'?`,
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
     setSuccessMsg(null)
     setErrorMsg(null)
     try {
       await deleteMutation.mutateAsync(id)
       setSuccessMsg(`Permission '${name}' deleted successfully.`)
+      toast.success(`Permission '${name}' deleted.`)
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Delete failed.')
+      const msg = err.response?.data?.detail || 'Delete failed.'
+      setErrorMsg(msg)
+      toast.error(msg)
     }
   }
 

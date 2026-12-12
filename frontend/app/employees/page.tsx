@@ -41,6 +41,7 @@ import {
 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { useToast } from '@/components/providers/toast-provider'
 
 const employeeSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -55,6 +56,7 @@ type EmployeeFormValues = z.infer<typeof employeeSchema>
 
 export default function EmployeesPage() {
   const user = useAuthStore((state) => state.user)
+  const toast = useToast()
 
   // Fetch employees, departments, and roles
   const { data: employees = [], isLoading: employeesLoading, isError: employeesError } = useEmployees()
@@ -88,6 +90,7 @@ export default function EmployeesPage() {
   const [activeModal, setActiveModal] = useState<'roles' | 'department' | null>(null)
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([])
   const [transferDeptId, setTransferDeptId] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
 
   // Form Specification
   const {
@@ -177,19 +180,33 @@ export default function EmployeesPage() {
     }
   }
 
-  const handleDeleteEmployee = async (empId: string, name: string) => {
+  const handleDeleteEmployee = (empId: string, name: string) => {
+    setSuccessMsg(null)
+    setErrorMsg(null)
     if (empId === user?.id) {
-      alert('Cannot delete your own logged-in user profile.')
+      const msg = 'Cannot delete your own logged-in user profile.'
+      setErrorMsg(msg)
+      toast.error(msg)
       return
     }
-    if (!confirm(`Are you sure you want to soft-delete employee '${name}'?`)) return
+    setDeleteTarget({ id: empId, name })
+  }
+
+  const confirmDeleteEmployee = async () => {
+    if (!deleteTarget) return
     setSuccessMsg(null)
     setErrorMsg(null)
     try {
-      await deleteMutation.mutateAsync(empId)
-      setSuccessMsg(`Employee '${name}' removed successfully.`)
+      await deleteMutation.mutateAsync(deleteTarget.id)
+      const msg = `Employee '${deleteTarget.name}' removed successfully.`
+      setSuccessMsg(msg)
+      toast.success(msg)
+      setDeleteTarget(null)
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Delete failed.')
+      const msg = err.response?.data?.detail || 'Delete failed.'
+      setErrorMsg(msg)
+      toast.error(msg)
+      setDeleteTarget(null)
     }
   }
 
@@ -836,6 +853,43 @@ export default function EmployeesPage() {
                         </button>
                       </div>
                     </form>
+                  </motion.div>
+                </div>
+              )}
+
+              {/* Delete Confirmation Modal */}
+              {deleteTarget && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.95 }}
+                    className="w-full max-w-md rounded-2xl border border-border/40 bg-card p-6 shadow-2xl space-y-5"
+                  >
+                    <div>
+                      <h3 className="text-lg font-bold text-foreground">Remove Employee</h3>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        Are you sure you want to soft-delete <span className="font-semibold text-foreground">{deleteTarget.name}</span>? Their historical records will be preserved.
+                      </p>
+                    </div>
+                    <div className="flex justify-end gap-2 pt-2 border-t border-border/20">
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(null)}
+                        className="rounded-xl border border-border/40 px-4 py-2 text-sm text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={confirmDeleteEmployee}
+                        disabled={deleteMutation.isPending}
+                        className="flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                      >
+                        {deleteMutation.isPending && <Loader2 size={15} className="animate-spin" />}
+                        <span>Confirm Remove</span>
+                      </button>
+                    </div>
                   </motion.div>
                 </div>
               )}

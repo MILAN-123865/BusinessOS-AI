@@ -34,11 +34,15 @@ import {
   useDeleteDocument,
 } from '@/hooks/useDocuments'
 import { Document } from '@/types/document'
+import { useConfirm } from '@/components/providers/confirm-provider'
+import { useToast } from '@/components/providers/toast-provider'
 
 export default function DocumentsPage() {
   const { data: documents = [], isLoading } = useDocuments()
   const uploadMutation = useUploadDocument()
   const deleteMutation = useDeleteDocument()
+  const confirm = useConfirm()
+  const toast = useToast()
 
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('all')
@@ -84,9 +88,18 @@ export default function DocumentsPage() {
   }
 
   const handleDelete = async (id: string, name: string) => {
-    if (confirm(`Are you sure you want to delete "${name}"?`)) {
+    const ok = await confirm({
+      title: 'Delete Document',
+      description: `Are you sure you want to delete "${name}"?`,
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
+    try {
       await deleteMutation.mutateAsync(id)
       if (previewDoc?.id === id) setPreviewDoc(null)
+      toast.success(`Document "${name}" deleted.`)
+    } catch {
+      toast.error(`Failed to delete "${name}".`)
     }
   }
 

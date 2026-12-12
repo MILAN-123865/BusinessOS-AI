@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies.database import get_db_session
 from app.dependencies.auth import get_current_active_user
-from app.models.document import Document
+from app.models.document import Document, DocumentVersion
 from app.models.user import User
 from app.schemas.document import (
     DocumentCreate,
@@ -148,6 +148,16 @@ async def upload_document(
         downloads=0
     )
     db.add(doc)
+    await db.flush()
+    db.add(
+        DocumentVersion(
+            document_id=doc.id,
+            version=doc.version,
+            size_bytes=file_size,
+            storage_path=storage_path,
+            created_by=current_user.id,
+        )
+    )
     await db.commit()
     await db.refresh(doc)
 
@@ -310,28 +320,51 @@ async def list_document_versions(
     db: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_active_user)
 ) -> dict:
-    """List document versions."""
+    """List persisted document versions."""
     result = await db.execute(select(Document).where(Document.id == doc_id))
     doc = result.scalar_one_or_none()
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
 
-    mock_versions = [
+    vers_res = await db.execute(
+        select(DocumentVersion)
+        .where(DocumentVersion.document_id == doc_id)
+        .order_by(DocumentVersion.created_at.desc())
+    )
+    versions = list(vers_res.scalars().all())
+
+    if not versions:
+        # Backfill initial version record for legacy seeded documents
+        initial_ver = DocumentVersion(
+            document_id=doc.id,
+            version=doc.version or "1.0",
+            size_bytes=doc.size_bytes or 0,
+            storage_path=doc.file_url,
+            created_by=doc.owner_id,
+            created_at=doc.created_at,
+        )
+        db.add(initial_ver)
+        await db.commit()
+        await db.refresh(initial_ver)
+        versions = [initial_ver]
+
+    serialized = [
         {
-            "id": str(doc.id),
-            "document_id": str(doc.id),
-            "version": doc.version or "1.0",
-            "size": doc.size_bytes or 0,
-            "storage_path": doc.file_url,
+            "id": str(v.id),
+            "document_id": str(v.document_id),
+            "version": v.version,
+            "size": v.size_bytes or 0,
+            "storage_path": v.storage_path,
             "download_url": f"{settings.API_V1_PREFIX}/documents/{doc.id}/download",
-            "created_by": str(doc.owner_id),
-            "created_at": doc.created_at.isoformat()
+            "created_by": str(v.created_by) if v.created_by else str(doc.owner_id),
+            "created_at": v.created_at.isoformat() if v.created_at else doc.created_at.isoformat(),
         }
+        for v in versions
     ]
     return {
         "success": True,
         "message": "Versions retrieved.",
-        "data": mock_versions,
+        "data": serialized,
         "errors": None
     }
 
@@ -343,25 +376,35 @@ async def upload_document_version(
     db: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_active_user)
 ) -> dict:
-    """Upload a new version of an existing document."""
+    """Upload a new persisted version of an existing document."""
     result = await db.execute(select(Document).where(Document.id == doc_id))
     doc = result.scalar_one_or_none()
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
 
-    # Save new physical version
-    storage_path, file_size, mime_type = await save_uploaded_file(file, f"{str(doc.id)}_v2")
-
     try:
         v_num = float(doc.version or "1.0")
-        doc.version = f"{v_num + 1.0:.1f}"
+        next_version = f"{v_num + 1.0:.1f}"
     except ValueError:
-        doc.version = "2.0"
+        next_version = "2.0"
 
+    # Save new physical version
+    storage_path, file_size, mime_type = await save_uploaded_file(file, f"{str(doc.id)}_v{next_version}")
+
+    doc.version = next_version
     doc.file_url = storage_path
     doc.size_bytes = file_size
     doc.file_type = mime_type
 
+    db.add(
+        DocumentVersion(
+            document_id=doc.id,
+            version=next_version,
+            size_bytes=file_size,
+            storage_path=storage_path,
+            created_by=current_user.id,
+        )
+    )
     await db.commit()
     await db.refresh(doc)
 

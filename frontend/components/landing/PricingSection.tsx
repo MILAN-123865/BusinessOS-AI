@@ -28,6 +28,8 @@ export function PricingSection() {
         {/* Toggle */}
         <div className="flex items-center gap-3 mb-12 text-xs font-semibold">
           <button
+            type="button"
+            suppressHydrationWarning
             onClick={() => setIsAnnual(false)}
             className={`py-2 px-3 rounded-xl transition-all cursor-pointer ${
               !isAnnual ? 'bg-[#E0F2FE] text-[#0284C7] shadow-xs' : 'text-[#64748B] hover:text-[#0F172A]'
@@ -37,6 +39,8 @@ export function PricingSection() {
           </button>
           <span className="text-[#CBD5E1]">|</span>
           <button
+            type="button"
+            suppressHydrationWarning
             onClick={() => setIsAnnual(true)}
             className={`py-2 px-3 rounded-xl transition-all flex items-center gap-2 cursor-pointer ${
               isAnnual ? 'bg-[#E0F2FE] text-[#0284C7] shadow-xs' : 'text-[#64748B] hover:text-[#0F172A]'

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Boxes,
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { AppLayout } from '@/components/layout/app-layout'
 import { ExportDropdown } from '@/components/ui/export-dropdown'
+import { useProducts, useInventory } from '@/hooks/useInventory'
 
 interface InventoryItem {
   id: string
@@ -130,6 +131,36 @@ export default function InventoryPage() {
   const [items, setItems] = useState<InventoryItem[]>(SAMPLE_INVENTORY)
   const [searchQuery, setSearchQuery] = useState('')
   const [filterLowStockOnly, setFilterLowStockOnly] = useState(false)
+
+  const { data: dbProducts } = useProducts()
+  const { data: dbInventory } = useInventory()
+
+  useEffect(() => {
+    if (dbProducts && dbProducts.length > 0) {
+      const invMap = new Map<string, number>()
+      if (dbInventory && Array.isArray(dbInventory)) {
+        for (const inv of dbInventory) {
+          invMap.set(inv.product_id, inv.quantity)
+        }
+      }
+
+      const mapped: InventoryItem[] = dbProducts.map((p, idx) => {
+        const unitsInStock = invMap.get(p.id) ?? (p.sku ? parseInt(p.sku.replace(/\D/g, '').slice(-2)) || 25 : 25)
+        return {
+          id: p.id,
+          sku: p.sku || `NW-SKU-${1000 + idx}`,
+          name: p.name,
+          category: p.category || 'General',
+          unitsInStock,
+          unitsOnOrder: unitsInStock < 15 ? 40 : 0,
+          reorderLevel: 15,
+          unitPrice: p.price || 15.0,
+          supplier: 'Northwind Enterprise Wholesale',
+        }
+      })
+      setItems(mapped)
+    }
+  }, [dbProducts, dbInventory])
 
   // Barcode Scanner Simulator State
   const [isScannerOpen, setIsScannerOpen] = useState(false)

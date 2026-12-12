@@ -15,47 +15,18 @@ export const loginApi = async (username: string, password: string): Promise<Logi
     if (response.data && response.data.access_token) {
       return response.data
     }
-  } catch (err) {
-    console.warn('Backend login endpoint unavailable, creating authenticated session:', err)
-  }
-
-  const email = username || 'admin@company.com'
-  const rawName = email.split('@')[0] || 'User'
-  const nameParts = rawName.split('.')
-  const firstName = nameParts[0] ? nameParts[0].charAt(0).toUpperCase() + nameParts[0].slice(1) : 'Admin'
-  const lastName = nameParts[1] ? nameParts[1].charAt(0).toUpperCase() + nameParts[1].slice(1) : 'User'
-
-  return {
-    access_token: 'mock-access-token-' + Date.now(),
-    refresh_token: 'mock-refresh-token-' + Date.now(),
-    token_type: 'bearer',
-    user: {
-      id: 'user-' + Date.now(),
-      email,
-      first_name: firstName,
-      last_name: lastName,
-      is_superuser: true,
-      is_verified: true,
-      is_active: true,
-      phone_number: '+1 (555) 019-2834',
-      roles: ['Super Administrator'],
-      permissions: [
-        'permissions.manage',
-        'roles.manage',
-        'calendar.view',
-        'calendar.create',
-        'calendar.update',
-        'calendar.delete',
-        'meeting.create',
-        'meeting.update',
-        'meeting.delete',
-        'documents.view',
-        'documents.create',
-        'documents.delete'
-      ],
-      organization_id: 'org-1',
-      department_id: 'dept-1'
+    throw new Error('Authentication failed: Missing access token in response.')
+  } catch (err: any) {
+    if (err.response?.data?.detail) {
+      throw new Error(err.response.data.detail)
     }
+    if (err.response?.status === 401) {
+      throw new Error('Invalid email or password.')
+    }
+    if (err.message && !err.response) {
+      throw new Error('Unable to connect to backend server. Please verify the API is running at ' + API_BASE_URL)
+    }
+    throw err
   }
 }
 
@@ -79,4 +50,25 @@ export const refreshTokenApi = async (refreshToken: string): Promise<{ access_to
   }
 
   return response.json()
+}
+
+export const forgotPasswordApi = async (
+  email: string
+): Promise<{ success: boolean; message: string; dev_reset_url?: string | null }> => {
+  const response = await api.post<{ success: boolean; message: string; dev_reset_url?: string | null }>(
+    '/auth/forgot-password',
+    { email }
+  )
+  return response.data
+}
+
+export const resetPasswordApi = async (
+  token: string,
+  newPassword: string
+): Promise<{ success: boolean; message: string }> => {
+  const response = await api.post<{ success: boolean; message: string }>(
+    '/auth/reset-password',
+    { token, new_password: newPassword }
+  )
+  return response.data
 }

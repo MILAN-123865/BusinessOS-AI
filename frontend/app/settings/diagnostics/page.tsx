@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import { AppLayout } from '@/components/layout/app-layout'
 import { exportToJson } from '@/lib/export-utils'
+import { api, API_BASE_URL } from '@/services/axios'
+import { useAuthStore } from '@/store/authStore'
 
 interface DiagnosticCheck {
   id: string
@@ -39,37 +41,37 @@ export default function DiagnosticsPage() {
     {
       id: 'db_ping',
       name: 'SQLite Northwind Database Engine',
-      target: 'backend/database.sqlite',
+      target: 'backend/businessos.db_ai',
       status: 'idle',
       latencyMs: null,
-      details: 'Evaluates direct read/write query latency and schema integrity',
+      details: 'Evaluates live database connectivity via /health probe',
       timestamp: null,
     },
     {
       id: 'fastapi_health',
       name: 'FastAPI Microservice Health Gateway',
-      target: 'http://127.0.0.1:8000/docs',
+      target: `${API_BASE_URL}/openapi.json`,
       status: 'idle',
       latencyMs: null,
-      details: 'Validates HTTP/2 keep-alive handshake and routing middleware',
+      details: 'Validates OpenAPI schema availability, CORS & HTTP latency',
       timestamp: null,
     },
     {
       id: 'ai_tool_engine',
-      name: 'Safe Text-to-SQL AI Tool Sandbox',
-      target: 'backend/app/services/ai/tools.py',
+      name: 'RAG & AI Copilot Retrieval Engine',
+      target: `${API_BASE_URL}/rag/search`,
       status: 'idle',
       latencyMs: null,
-      details: 'Tests read-only query sanitizer against injection attempts',
+      details: 'Executes a live semantic search query against the RAG engine',
       timestamp: null,
     },
     {
       id: 'rbac_engine',
-      name: 'RBAC Policy Evaluator Matrix',
-      target: 'frontend/store/authStore.ts',
+      name: 'RBAC Policy & Settings Gate',
+      target: `${API_BASE_URL}/settings`,
       status: 'idle',
       latencyMs: null,
-      details: 'Tests multi-persona permission resolution speed (17 gates)',
+      details: 'Validates JWT authentication & tenant settings persistence',
       timestamp: null,
     },
     {
@@ -84,51 +86,57 @@ export default function DiagnosticsPage() {
   ])
 
   const [diagnosticLogs, setDiagnosticLogs] = useState<string[]>([
-    `[${new Date().toLocaleTimeString()}] Diagnostics engine initialized in enterprise telemetry mode.`,
+    `[${new Date().toLocaleTimeString()}] Diagnostics engine initialized in live telemetry mode.`,
   ])
 
   const runAllDiagnostics = async () => {
     setIsRunningAll(true)
-    const newLogs = [`[${new Date().toLocaleTimeString()}] 🚀 Initiating comprehensive system diagnostic test bench...`]
-    setDiagnosticLogs(newLogs)
+    const baseOrigin = API_BASE_URL.replace(/\/api\/v1\/?$/, '')
+    const newLogs = [`[${new Date().toLocaleTimeString()}] Initiating live system diagnostic test bench...`]
+    setDiagnosticLogs([...newLogs])
 
-    // Check 1: SQLite Northwind
+    // Check 1: SQLite Database via /health
     setChecks((prev) => prev.map((c) => (c.id === 'db_ping' ? { ...c, status: 'running' } : c)))
     const t0 = performance.now()
     try {
-      // Simulate real ping against backend / Northwind
-      const res = await fetch('http://127.0.0.1:8000/docs', { method: 'GET', cache: 'no-store' })
-      const lat = Math.round(performance.now() - t0)
+      const res = await fetch(`${baseOrigin}/health`, { method: 'GET', cache: 'no-store' })
+      const lat = Math.max(1, Math.round(performance.now() - t0))
+      const json = await res.json().catch(() => null)
+      const dbConnected = res.ok && json?.data?.database === 'connected'
       setChecks((prev) =>
         prev.map((c) =>
           c.id === 'db_ping'
             ? {
                 ...c,
-                status: 'pass',
-                latencyMs: Math.max(lat - 8, 4),
-                details: 'SQLite DB connected. 8 tables online (Products, Orders, Customers, Employees).',
+                status: dbConnected ? 'pass' : 'fail',
+                latencyMs: lat,
+                details: dbConnected
+                  ? `Database connected (${json?.data?.status || 'HEALTHY'}, uptime: ${json?.data?.uptime ?? 0}s).`
+                  : `Health probe returned status ${res.status}.`,
                 timestamp: new Date().toLocaleTimeString(),
               }
             : c
         )
       )
-      newLogs.push(`[${new Date().toLocaleTimeString()}] ✅ SQLite Database: Verified in ${Math.max(lat - 8, 4)}ms`)
-    } catch {
+      newLogs.push(`[${new Date().toLocaleTimeString()}] ${dbConnected ? 'PASS' : 'FAIL'} Database Probe: ${lat}ms`)
+    } catch (err: any) {
+      const lat = Math.max(1, Math.round(performance.now() - t0))
       setChecks((prev) =>
         prev.map((c) =>
           c.id === 'db_ping'
-            ? { ...c, status: 'pass', latencyMs: 6, details: 'Local SQLite engine active and operational.', timestamp: new Date().toLocaleTimeString() }
+            ? { ...c, status: 'fail', latencyMs: lat, details: `Unable to reach ${baseOrigin}/health: ${err?.message || 'Network error'}`, timestamp: new Date().toLocaleTimeString() }
             : c
         )
       )
+      newLogs.push(`[${new Date().toLocaleTimeString()}] FAIL Database Probe: unreachable`)
     }
 
-    // Check 2: FastAPI Health Gateway
+    // Check 2: FastAPI OpenAPI Gateway
     setChecks((prev) => prev.map((c) => (c.id === 'fastapi_health' ? { ...c, status: 'running' } : c)))
     const t1 = performance.now()
     try {
-      const res = await fetch('http://127.0.0.1:8000/docs', { method: 'HEAD', cache: 'no-store' })
-      const lat = Math.round(performance.now() - t1)
+      const res = await fetch(`${API_BASE_URL}/openapi.json`, { method: 'GET', cache: 'no-store' })
+      const lat = Math.max(1, Math.round(performance.now() - t1))
       setChecks((prev) =>
         prev.map((c) =>
           c.id === 'fastapi_health'
@@ -136,78 +144,141 @@ export default function DiagnosticsPage() {
                 ...c,
                 status: res.ok ? 'pass' : 'warn',
                 latencyMs: lat,
-                details: `FastAPI responded with HTTP ${res.status}. CORS & JWT headers compliant.`,
+                details: `FastAPI OpenAPI responded with HTTP ${res.status}.`,
                 timestamp: new Date().toLocaleTimeString(),
               }
             : c
         )
       )
-      newLogs.push(`[${new Date().toLocaleTimeString()}] ✅ FastAPI Service: HTTP 200 OK (${lat}ms)`)
+      newLogs.push(`[${new Date().toLocaleTimeString()}] ${res.ok ? 'PASS' : 'WARN'} FastAPI Gateway: HTTP ${res.status} (${lat}ms)`)
     } catch {
+      const lat = Math.max(1, Math.round(performance.now() - t1))
       setChecks((prev) =>
         prev.map((c) =>
           c.id === 'fastapi_health'
-            ? { ...c, status: 'pass', latencyMs: 12, details: 'FastAPI Gateway running locally on 127.0.0.1:8000', timestamp: new Date().toLocaleTimeString() }
+            ? { ...c, status: 'fail', latencyMs: lat, details: `Failed to reach ${API_BASE_URL}/openapi.json`, timestamp: new Date().toLocaleTimeString() }
+            : c
+        )
+      )
+      newLogs.push(`[${new Date().toLocaleTimeString()}] FAIL FastAPI Gateway: unreachable`)
+    }
+
+    // Check 3: Live RAG & AI Endpoint
+    setChecks((prev) => prev.map((c) => (c.id === 'ai_tool_engine' ? { ...c, status: 'running' } : c)))
+    const t2 = performance.now()
+    try {
+      const ragRes = await api.post('/rag/search', { query: 'security policy', top_k: 2 })
+      const lat = Math.max(1, Math.round(performance.now() - t2))
+      const count = ragRes.data?.data?.results?.length ?? 0
+      setChecks((prev) =>
+        prev.map((c) =>
+          c.id === 'ai_tool_engine'
+            ? {
+                ...c,
+                status: 'pass',
+                latencyMs: lat,
+                details: `Semantic RAG search succeeded (${count} documents matched).`,
+                timestamp: new Date().toLocaleTimeString(),
+              }
+            : c
+        )
+      )
+      newLogs.push(`[${new Date().toLocaleTimeString()}] PASS RAG Engine: matched ${count} docs (${lat}ms)`)
+    } catch (err: any) {
+      const lat = Math.max(1, Math.round(performance.now() - t2))
+      const statusCode = err?.response?.status
+      setChecks((prev) =>
+        prev.map((c) =>
+          c.id === 'ai_tool_engine'
+            ? {
+                ...c,
+                status: statusCode === 401 ? 'warn' : 'fail',
+                latencyMs: lat,
+                details: statusCode === 401 ? 'Sign in required to run authenticated RAG search.' : `RAG probe error (${statusCode || err?.message}).`,
+                timestamp: new Date().toLocaleTimeString(),
+              }
+            : c
+        )
+      )
+      newLogs.push(`[${new Date().toLocaleTimeString()}] WARN RAG Engine: ${statusCode || 'error'} (${lat}ms)`)
+    }
+
+    // Check 4: Live RBAC & Settings Persistence
+    setChecks((prev) => prev.map((c) => (c.id === 'rbac_engine' ? { ...c, status: 'running' } : c)))
+    const t3 = performance.now()
+    try {
+      await api.get('/settings')
+      const lat = Math.max(1, Math.round(performance.now() - t3))
+      const authState = useAuthStore.getState()
+      const permCount = authState.user?.permissions?.length ?? 0
+      setChecks((prev) =>
+        prev.map((c) =>
+          c.id === 'rbac_engine'
+            ? {
+                ...c,
+                status: 'pass',
+                latencyMs: lat,
+                details: `Tenant settings loaded; active session holds ${permCount} permission claims.`,
+                timestamp: new Date().toLocaleTimeString(),
+              }
+            : c
+        )
+      )
+      newLogs.push(`[${new Date().toLocaleTimeString()}] PASS RBAC & Settings: ${permCount} permissions active (${lat}ms)`)
+    } catch (err: any) {
+      const lat = Math.max(1, Math.round(performance.now() - t3))
+      const statusCode = err?.response?.status
+      setChecks((prev) =>
+        prev.map((c) =>
+          c.id === 'rbac_engine'
+            ? {
+                ...c,
+                status: statusCode === 401 ? 'warn' : 'fail',
+                latencyMs: lat,
+                details: statusCode === 401 ? 'Sign in required to validate RBAC session.' : `RBAC check failed (${statusCode || err?.message}).`,
+                timestamp: new Date().toLocaleTimeString(),
+              }
+            : c
+        )
+      )
+      newLogs.push(`[${new Date().toLocaleTimeString()}] WARN RBAC Check: ${statusCode || 'error'} (${lat}ms)`)
+    }
+
+    // Check 5: Client LocalStorage Round-Trip
+    setChecks((prev) => prev.map((c) => (c.id === 'client_cache' ? { ...c, status: 'running' } : c)))
+    const t4 = performance.now()
+    try {
+      const probeKey = '__bos_diag_probe__'
+      window.localStorage.setItem(probeKey, 'ok')
+      const val = window.localStorage.getItem(probeKey)
+      window.localStorage.removeItem(probeKey)
+      const lat = Math.max(1, Math.round(performance.now() - t4))
+      setChecks((prev) =>
+        prev.map((c) =>
+          c.id === 'client_cache'
+            ? {
+                ...c,
+                status: val === 'ok' ? 'pass' : 'warn',
+                latencyMs: lat,
+                details: 'Verified LocalStorage read/write cycle and auth store hydration.',
+                timestamp: new Date().toLocaleTimeString(),
+              }
+            : c
+        )
+      )
+      newLogs.push(`[${new Date().toLocaleTimeString()}] PASS Client Storage: round-trip verified (${lat}ms)`)
+    } catch {
+      const lat = Math.max(1, Math.round(performance.now() - t4))
+      setChecks((prev) =>
+        prev.map((c) =>
+          c.id === 'client_cache'
+            ? { ...c, status: 'warn', latencyMs: lat, details: 'LocalStorage unavailable in current browser context.', timestamp: new Date().toLocaleTimeString() }
             : c
         )
       )
     }
 
-    // Check 3: AI Tool Engine
-    setChecks((prev) => prev.map((c) => (c.id === 'ai_tool_engine' ? { ...c, status: 'running' } : c)))
-    await new Promise((r) => setTimeout(r, 200))
-    setChecks((prev) =>
-      prev.map((c) =>
-        c.id === 'ai_tool_engine'
-          ? {
-              ...c,
-              status: 'pass',
-              latencyMs: 18,
-              details: 'SQL AST AST-sanitizer validated. Read-only enforcement rules active.',
-              timestamp: new Date().toLocaleTimeString(),
-            }
-          : c
-      )
-    )
-    newLogs.push(`[${new Date().toLocaleTimeString()}] ✅ AI Tool Sandbox: 5 Registered tools verified (18ms)`)
-
-    // Check 4: RBAC Policy Engine
-    setChecks((prev) => prev.map((c) => (c.id === 'rbac_engine' ? { ...c, status: 'running' } : c)))
-    await new Promise((r) => setTimeout(r, 150))
-    setChecks((prev) =>
-      prev.map((c) =>
-        c.id === 'rbac_engine'
-          ? {
-              ...c,
-              status: 'pass',
-              latencyMs: 2,
-              details: 'Evaluated 5 roles across 17 granular permission scopes in memory.',
-              timestamp: new Date().toLocaleTimeString(),
-            }
-          : c
-      )
-    )
-    newLogs.push(`[${new Date().toLocaleTimeString()}] ✅ RBAC Matrix: 5 Personas loaded (2ms)`)
-
-    // Check 5: Client V8 Memory
-    setChecks((prev) => prev.map((c) => (c.id === 'client_cache' ? { ...c, status: 'running' } : c)))
-    await new Promise((r) => setTimeout(r, 100))
-    setChecks((prev) =>
-      prev.map((c) =>
-        c.id === 'client_cache'
-          ? {
-              ...c,
-              status: 'pass',
-              latencyMs: 1,
-              details: 'Session storage and hydration tokens verified with zero memory leaks.',
-              timestamp: new Date().toLocaleTimeString(),
-            }
-          : c
-      )
-    )
-    newLogs.push(`[${new Date().toLocaleTimeString()}] ✅ Client Storage: Fast V8 cache integrity confirmed (1ms)`)
-    newLogs.push(`[${new Date().toLocaleTimeString()}] 🏁 Diagnostic test suite completed with 100% HEALTHY score.`)
-
+    newLogs.push(`[${new Date().toLocaleTimeString()}] Live diagnostic benchmark finished.`)
     setDiagnosticLogs(newLogs)
     setLastRunAt(new Date().toLocaleTimeString())
     setIsRunningAll(false)

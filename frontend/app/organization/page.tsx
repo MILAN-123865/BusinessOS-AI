@@ -38,6 +38,8 @@ import {
 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { useConfirm } from '@/components/providers/confirm-provider'
+import { useToast } from '@/components/providers/toast-provider'
 
 const organizationSchema = z.object({
   name: z.string().min(1, 'Name is required').max(255),
@@ -57,6 +59,8 @@ type OrganizationFormValues = z.infer<typeof organizationSchema>
 
 export default function OrganizationPage() {
   const user = useAuthStore((state) => state.user)
+  const confirm = useConfirm()
+  const toast = useToast()
   const { data: currentOrg, isLoading: currentOrgLoading, isError: currentOrgError, refetch: refetchCurrent } = useCurrentOrganization()
   const { data: allOrgs = [], isLoading: allOrgsLoading, isError: allOrgsError } = useOrganizations()
 
@@ -152,12 +156,20 @@ export default function OrganizationPage() {
   }
 
   const handleDeleteOrg = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this organization tenant? This action is irreversible.')) return
+    const ok = await confirm({
+      title: 'Delete Organization Tenant',
+      description: 'Are you sure you want to delete this organization tenant? This action is irreversible.',
+      confirmLabel: 'Delete Tenant',
+    })
+    if (!ok) return
     try {
       await deleteMutation.mutateAsync(id)
       setSuccessMsg('Organization deleted successfully.')
+      toast.success('Organization deleted.')
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Failed to delete organization.')
+      const msg = err.response?.data?.detail || 'Failed to delete organization.'
+      setErrorMsg(msg)
+      toast.error(msg)
     }
   }
 
@@ -628,15 +640,20 @@ export default function OrganizationPage() {
                               </button>
                               <button
                                 onClick={async () => {
-                                  if (
-                                    confirm(`Are you sure you want to delete the department '${dep.name}'?`)
-                                  ) {
-                                    try {
-                                      await deleteDepMutation.mutateAsync(dep.id)
-                                      setSuccessMsg('Department deleted successfully.')
-                                    } catch (err: any) {
-                                      setErrorMsg(err.response?.data?.detail || 'Delete failed.')
-                                    }
+                                  const ok = await confirm({
+                                    title: 'Delete Department',
+                                    description: `Are you sure you want to delete the department '${dep.name}'?`,
+                                    confirmLabel: 'Delete',
+                                  })
+                                  if (!ok) return
+                                  try {
+                                    await deleteDepMutation.mutateAsync(dep.id)
+                                    setSuccessMsg('Department deleted successfully.')
+                                    toast.success(`Department '${dep.name}' deleted.`)
+                                  } catch (err: any) {
+                                    const msg = err.response?.data?.detail || 'Delete failed.'
+                                    setErrorMsg(msg)
+                                    toast.error(msg)
                                   }
                                 }}
                                 className="rounded-lg p-1 text-muted-foreground hover:text-destructive transition-all"

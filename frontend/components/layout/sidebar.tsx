@@ -58,15 +58,24 @@ interface NavSection {
 export function Sidebar() {
   const [isOpen, setIsOpen] = useState(true)
   const [showRoleSwitcher, setShowRoleSwitcher] = useState(false)
+  const [mounted, setMounted] = useState(false)
   const pathname = usePathname()
   const router = useRouter()
   
-  const user = useAuthStore((state) => state.user)
-  const simulatedRole = useAuthStore((state) => state.simulatedRole)
+  const rawUser = useAuthStore((state) => state.user)
+  const rawSimulatedRole = useAuthStore((state) => state.simulatedRole)
   const isSuperuserEffective = useAuthStore((state) => state.isSuperuserEffective)
   const hasPermission = useAuthStore((state) => state.hasPermission)
   const setSimulatedRole = useAuthStore((state) => state.setSimulatedRole)
   const resetSimulation = useAuthStore((state) => state.resetSimulation)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  const user = mounted ? rawUser : null
+  const simulatedRole = mounted ? rawSimulatedRole : null
+  const canAccess = (perm: string) => (mounted ? hasPermission(perm) : false)
   
   const logout = useLogout()
 
@@ -100,22 +109,22 @@ export function Sidebar() {
     })
   }, [router])
 
-  const isSuperuser = isSuperuserEffective()
+  const isSuperuser = mounted ? isSuperuserEffective() : false
 
   const navSections: NavSection[] = [
     {
       title: 'Workspace',
       items: [
-        { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard', visible: hasPermission('dashboard.read') },
+        { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard', visible: canAccess('dashboard.read') },
         { icon: Sparkles, label: 'AI Copilot', href: '/ai-assistant', badge: 'AI', visible: true },
         { icon: CheckSquare, label: 'Tasks & Kanban', href: '/tasks', visible: true },
-        { icon: FolderOpen, label: 'Projects', href: '/projects', visible: hasPermission('projects.read') },
-        { icon: Building2, label: 'Clients', href: '/clients', visible: hasPermission('clients.read') },
+        { icon: FolderOpen, label: 'Projects', href: '/projects', visible: canAccess('projects.read') },
+        { icon: Building2, label: 'Clients', href: '/clients', visible: canAccess('clients.read') },
         { icon: Boxes, label: 'Inventory & SKUs', href: '/inventory', badge: 'Live', visible: true },
         { icon: Receipt, label: 'Finance & Invoices', href: '/finance', badge: 'PDF', visible: true },
         { icon: Calendar, label: 'Calendar & Meetings', href: '/calendar', visible: true },
         { icon: BookOpen, label: 'Knowledge Base', href: '/knowledge-base', badge: 'RAG', visible: true },
-        { icon: FileText, label: 'Documents', href: '/documents', visible: hasPermission('documents.read') },
+        { icon: FileText, label: 'Documents', href: '/documents', visible: canAccess('documents.read') },
         { icon: MessageSquare, label: 'Team Chat', href: '/chat', visible: true },
       ].filter((i) => i.visible !== false),
     },
@@ -124,15 +133,15 @@ export function Sidebar() {
       badge: isSuperuser ? 'Admin' : (simulatedRole ? simulatedRole.name.split(' ')[0] : undefined),
       items: [
         ...(isSuperuser ? [
-          { icon: Building2, label: 'Organization', href: '/organization', visible: hasPermission('organization.read') },
+          { icon: Building2, label: 'Organization', href: '/organization', visible: canAccess('organization.read') },
           { icon: Network, label: 'Org Hierarchy', href: '/organization/org-chart', badge: 'Tree', visible: true },
-          { icon: Users, label: 'Employees', href: '/employees', visible: hasPermission('employees.read') },
-          { icon: Shield, label: 'Roles & RBAC', href: '/roles', visible: hasPermission('roles.read') },
-          { icon: KeyRound, label: 'Permissions', href: '/permissions', visible: hasPermission('permissions.read') },
+          { icon: Users, label: 'Employees', href: '/employees', visible: canAccess('employees.read') },
+          { icon: Shield, label: 'Roles & RBAC', href: '/roles', visible: canAccess('roles.read') },
+          { icon: KeyRound, label: 'Permissions', href: '/permissions', visible: canAccess('permissions.read') },
         ] : [
-          { icon: Users, label: 'Team Directory', href: '/employees', visible: hasPermission('employees.read') },
+          { icon: Users, label: 'Team Directory', href: '/employees', visible: canAccess('employees.read') },
           { icon: Network, label: 'Org Hierarchy', href: '/organization/org-chart', visible: true },
-          ...(hasPermission('organization.read') ? [{ icon: Building2, label: 'Organization', href: '/organization' }] : []),
+          ...(canAccess('organization.read') ? [{ icon: Building2, label: 'Organization', href: '/organization' }] : []),
         ]),
         { icon: Layers, label: 'RBAC Sandbox', href: '/rbac-simulator', badge: 'Sim' },
         { icon: GitBranch, label: 'Workflows', href: '/workflows' },

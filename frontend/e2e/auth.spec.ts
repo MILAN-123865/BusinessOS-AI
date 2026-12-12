@@ -22,4 +22,12 @@ test.describe('Authentication Flows', () => {
     // Page should remain on /login and not crash
     expect(page.url()).toContain('/login')
   })
+
+  test('should render forgot-password and reset-password routes cleanly', async ({ page }) => {
+    await page.goto('/forgot-password')
+    await expect(page.locator('input[type="email"]')).toBeVisible()
+
+    await page.goto('/reset-password')
+    await expect(page.locator('input[type="password"]').first()).toBeVisible()
+  })
 })

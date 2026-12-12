@@ -1,161 +1,106 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   BookOpen,
   Search,
   Sparkles,
-  FileText,
-  Shield,
-  Briefcase,
-  Users,
-  Lock,
-  ArrowRight,
   CheckCircle2,
-  Download,
   Eye,
   X,
-  MessageSquare,
   Bot,
+  Loader2,
+  Plus,
 } from 'lucide-react'
 import { AppLayout } from '@/components/layout/app-layout'
+import { getRagDocumentsApi, indexRagDocumentApi, RagDocument, searchRagApi } from '@/api/ai'
+import { useToast } from '@/components/providers/toast-provider'
 
-interface KnowledgeDoc {
-  id: string
-  title: string
-  category: 'HR & People' | 'Security & Compliance' | 'Operations' | 'Finance'
-  summary: string
-  content: string
-  version: string
-  updatedAt: string
+interface KnowledgeDoc extends RagDocument {
   matchScore?: number
 }
 
-const SAMPLE_DOCS: KnowledgeDoc[] = [
-  {
-    id: 'kb_sec_01',
-    title: 'ISO-27001 Information Security & Access Policy',
-    category: 'Security & Compliance',
-    summary: 'Governs database credential rotation, RBAC role assignment, and zero-trust remote access protocols.',
-    version: 'v3.2',
-    updatedAt: '2026-09-12',
-    content: `1. PURPOSE & SCOPE
-This document outlines the mandatory baseline security procedures for all BusinessOS AI infrastructure, production databases, and user access roles.
-
-2. ACCESS CONTROL & AUTHENTICATION
-- Multi-factor authentication (MFA) is strictly required for all administrative access.
-- Role-Based Access Control (RBAC) must adhere to the principle of least privilege (PoLP).
-- Direct SQL mutations require Super Admin authorization.
-
-3. DATA ENCRYPTION & AUDIT LOGGING
-- All customer and financial records must be encrypted in transit (TLS 1.3) and at rest (AES-256).
-- Audit logs are immutable and streamed in real-time to the central compliance ledger.`,
-  },
-  {
-    id: 'kb_hr_02',
-    title: 'Employee Onboarding & Hybrid Workplace Guidelines',
-    category: 'HR & People',
-    summary: 'Standard operating procedure for new hires, remote equipment stipend, and annual performance reviews.',
-    version: 'v2.4',
-    updatedAt: '2026-08-20',
-    content: `1. ONBOARDING WORKFLOW
-All new team members must complete the 14-day onboarding sprint, including workspace provisioning, security clearance, and mentor assignment.
-
-2. REMOTE STIPEND & EQUIPMENT
-Full-time team members are eligible for a $1,500 annual home office technology stipend.
-
-3. PERFORMANCE & PROMOTION CYCLES
-Bi-annual 360-degree reviews occur in June and December. Promotion criteria emphasize technical execution, leadership, and cross-functional impact.`,
-  },
-  {
-    id: 'kb_fin_03',
-    title: 'Corporate Expense & Invoicing Settlement Terms',
-    category: 'Finance',
-    summary: 'Standard settlement windows (Net 30), allowable corporate card expenses, and VAT/sales tax rules.',
-    version: 'v4.0',
-    updatedAt: '2026-09-28',
-    content: `1. ACCOUNTS RECEIVABLE TERMS
-- Standard customer invoices carry Net 30-day payment terms unless otherwise stipulated in Master Service Agreements.
-- Late payments beyond 45 days incur a 1.5% compounding monthly surcharge.
-
-2. TRAVEL & MEAL REIMBURSEMENT
-- All expenses over $50 require itemized digital receipts uploaded to the Finance Portal within 14 business days.`,
-  },
-  {
-    id: 'kb_ops_04',
-    title: 'Northwind Supplier Quality & Cold-Chain Protocol',
-    category: 'Operations',
-    summary: 'Temperature requirements, shipping inspection checklists, and perishable inventory replenishment criteria.',
-    version: 'v1.8',
-    updatedAt: '2026-09-05',
-    content: `1. PERISHABLE PRODUCT HANDLING
-Seafood (Carnarvon Tigers) and Dairy (Camembert Pierrot) must be maintained at constant temperatures between 0°C and 4°C during global transit.
-
-2. RE-ORDER TRIGGERS
-When warehouse stock falls below the 15-unit threshold, the Automated Workflow Engine triggers an immediate PO to the primary vendor.`,
-  },
-]
-
 export default function KnowledgeBasePage() {
-  const [docs, setDocs] = useState<KnowledgeDoc[]>(SAMPLE_DOCS)
+  const [docs, setDocs] = useState<KnowledgeDoc[]>([])
+  const [isLoadingDocs, setIsLoadingDocs] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL')
   const [activeDoc, setActiveDoc] = useState<KnowledgeDoc | null>(null)
+  const [isAddOpen, setIsAddOpen] = useState(false)
+  const [newTitle, setNewTitle] = useState('')
+  const [newCategory, setNewCategory] = useState('Operations')
+  const [newSummary, setNewSummary] = useState('')
+  const [newContent, setNewContent] = useState('')
+  const [isIndexing, setIsIndexing] = useState(false)
+  const toast = useToast()
 
   // AI Q&A Chat Sandbox
   const [aiQuestion, setAiQuestion] = useState('')
   const [aiAnswer, setAiAnswer] = useState<string | null>(null)
   const [isAiThinking, setIsAiThinking] = useState(false)
 
+  useEffect(() => {
+    let active = true
+    const fetchCorpus = async () => {
+      setIsLoadingDocs(true)
+      try {
+        if (searchQuery.trim()) {
+          const results = await searchRagApi(searchQuery.trim(), selectedCategory, 10)
+          if (active) {
+            setDocs(
+              results.map((d) => ({
+                ...d,
+                matchScore: Math.min(99, Math.max(10, Math.round((d.relevance_score || 0.5) * 4))),
+              }))
+            )
+          }
+        } else {
+          const corpus = await getRagDocumentsApi(selectedCategory)
+          if (active) {
+            setDocs(corpus.map((d) => ({ ...d, matchScore: 100 })))
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load knowledge base documents:', err)
+      } finally {
+        if (active) setIsLoadingDocs(false)
+      }
+    }
+    fetchCorpus()
+    return () => {
+      active = false
+    }
+  }, [searchQuery, selectedCategory])
+
   const handleSearch = (query: string) => {
     setSearchQuery(query)
   }
 
   const filteredDocs = docs
-    .map((doc) => {
-      if (!searchQuery.trim()) return { ...doc, matchScore: 100 }
-      const q = searchQuery.toLowerCase()
-      const titleMatch = doc.title.toLowerCase().includes(q)
-      const contentMatch = doc.content.toLowerCase().includes(q)
-      const summaryMatch = doc.summary.toLowerCase().includes(q)
-      const score = titleMatch ? 98 : summaryMatch ? 89 : contentMatch ? 76 : 0
-      return { ...doc, matchScore: score }
-    })
-    .filter((doc) => {
-      const matchesCategory = selectedCategory === 'ALL' || doc.category === selectedCategory
-      const matchesSearch = !searchQuery.trim() || (doc.matchScore && doc.matchScore > 0)
-      return matchesCategory && matchesSearch
-    })
-    .sort((a, b) => (b.matchScore || 0) - (a.matchScore || 0))
 
-  const handleAskAI = (e: React.FormEvent) => {
+  const handleAskAI = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!aiQuestion.trim()) return
     setIsAiThinking(true)
     setAiAnswer(null)
 
-    setTimeout(() => {
-      const q = aiQuestion.toLowerCase()
-      if (q.includes('security') || q.includes('password') || q.includes('mfa') || q.includes('rbac')) {
-        setAiAnswer(
-          '🔒 According to the **ISO-27001 Access Policy (v3.2)**, MFA is strictly mandatory for all administrative access. Direct SQL mutations require Super Admin authorization, and all customer data is encrypted at rest using AES-256 with immutable audit logs.'
-        )
-      } else if (q.includes('invoice') || q.includes('payment') || q.includes('net 30') || q.includes('late')) {
-        setAiAnswer(
-          '💵 Per the **Corporate Invoicing Settlement Terms (v4.0)**, standard invoices carry **Net 30-day payment terms**. Settlement beyond 45 days incurs a 1.5% compounding monthly surcharge.'
-        )
-      } else if (q.includes('onboard') || q.includes('stipend') || q.includes('remote')) {
-        setAiAnswer(
-          '👥 According to the **Employee Onboarding Guidelines (v2.4)**, all full-time hires receive a **$1,500 annual home office technology stipend** and follow a structured 14-day onboarding sprint.'
-        )
+    try {
+      const results = await searchRagApi(aiQuestion.trim(), undefined, 3)
+      if (!results || results.length === 0) {
+        setAiAnswer('No matching internal policy documents were found in the RAG corpus.')
       } else {
+        const top = results[0]
+        const citations = results.map((r) => `${r.title} (${r.version || 'v1.0'})`).join(' • ')
         setAiAnswer(
-          `🤖 **AI Synthesis**: Based on Northwind Knowledge Base policies, your inquiry regarding "${aiQuestion}" relates to internal operational workflows. All policies enforce strict compliance, PoLP role access, and automated workflow triggers.`
+          `[${top.title} — ${top.category}] ${top.summary}\n\n${top.content}\n\nSources: ${citations}`
         )
       }
+    } catch (err: any) {
+      setAiAnswer(`Unable to query RAG knowledge base: ${err?.message || 'Unknown error'}`)
+    } finally {
       setIsAiThinking(false)
-    }, 1000)
+    }
   }
 
   return (
@@ -181,6 +126,16 @@ export default function KnowledgeBasePage() {
               </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            suppressHydrationWarning
+            onClick={() => setIsAddOpen(true)}
+            className="flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-sky-700 transition-colors cursor-pointer"
+          >
+            <Plus size={14} />
+            <span>Add Policy</span>
+          </button>
         </div>
 
         {/* AI Semantic Ask Bar */}
@@ -218,7 +173,7 @@ export default function KnowledgeBasePage() {
                 <CheckCircle2 size={14} className="text-emerald-500" />
                 <span>AI Policy Synthesis & Cited Sources</span>
               </div>
-              <p>{aiAnswer}</p>
+              <p className="whitespace-pre-wrap">{aiAnswer}</p>
             </motion.div>
           )}
         </div>
@@ -254,6 +209,12 @@ export default function KnowledgeBasePage() {
         </div>
 
         {/* Document Grid */}
+        {isLoadingDocs ? (
+          <div className="flex items-center justify-center py-12 text-xs text-slate-400 gap-2">
+            <Loader2 size={16} className="animate-spin text-sky-600" />
+            <span>Querying RAG knowledge corpus...</span>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredDocs.map((doc) => (
             <div
@@ -282,7 +243,7 @@ export default function KnowledgeBasePage() {
 
               <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs">
                 <span className="text-[10px] text-slate-400 font-mono">
-                  {doc.version} • Updated {doc.updatedAt}
+                  {doc.version || 'v1.0'} • Updated {doc.updatedAt || 'Recent'}
                 </span>
 
                 <button
@@ -296,6 +257,7 @@ export default function KnowledgeBasePage() {
             </div>
           ))}
         </div>
+        )}
 
         {/* Document Viewer Modal */}
         <AnimatePresence>
@@ -336,6 +298,133 @@ export default function KnowledgeBasePage() {
                     Close Policy Viewer
                   </button>
                 </div>
+              </motion.div>
+            </div>
+          )}
+
+          {isAddOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 15 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 15 }}
+                className="w-full max-w-lg rounded-3xl border border-sky-100 dark:border-sky-900 bg-white dark:bg-[#0B132B] shadow-2xl p-6 space-y-4"
+              >
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Index New Enterprise Policy
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setIsAddOpen(false)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <form
+                  className="space-y-3"
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    if (!newTitle.trim() || !newContent.trim() || isIndexing) return
+                    setIsIndexing(true)
+                    try {
+                      const created = await indexRagDocumentApi({
+                        id: `kb_${Date.now().toString(36)}`,
+                        title: newTitle.trim(),
+                        category: newCategory,
+                        summary: newSummary.trim() || undefined,
+                        content: newContent.trim(),
+                        tags: [newCategory.toLowerCase()],
+                      })
+                      setDocs((prev) => [{ ...created, matchScore: 100 }, ...prev])
+                      toast.success(`Indexed "${created.title}" into Knowledge Base.`)
+                      setNewTitle('')
+                      setNewSummary('')
+                      setNewContent('')
+                      setIsAddOpen(false)
+                    } catch (err: any) {
+                      toast.error(err?.response?.data?.detail || err?.message || 'Failed to index document.')
+                    } finally {
+                      setIsIndexing(false)
+                    }
+                  }}
+                >
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Policy Title
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      placeholder="e.g. Vendor SLA & Incident Response Policy"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070D1E] px-3 py-2 text-xs outline-none focus:border-sky-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Category
+                    </label>
+                    <select
+                      value={newCategory}
+                      onChange={(e) => setNewCategory(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070D1E] px-3 py-2 text-xs outline-none focus:border-sky-500"
+                    >
+                      <option value="Security & Compliance">Security & Compliance</option>
+                      <option value="HR & People">HR & People</option>
+                      <option value="Finance">Finance</option>
+                      <option value="Operations">Operations</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Summary (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={newSummary}
+                      onChange={(e) => setNewSummary(e.target.value)}
+                      placeholder="Short one-line overview..."
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070D1E] px-3 py-2 text-xs outline-none focus:border-sky-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Full Policy Content
+                    </label>
+                    <textarea
+                      required
+                      rows={5}
+                      value={newContent}
+                      onChange={(e) => setNewContent(e.target.value)}
+                      placeholder="Write SOP guidelines, SLA targets, or compliance procedures..."
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070D1E] px-3 py-2 text-xs font-mono outline-none focus:border-sky-500"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsAddOpen(false)}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isIndexing}
+                      className="rounded-xl bg-sky-600 px-5 py-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      {isIndexing ? 'Indexing...' : 'Save & Index'}
+                    </button>
+                  </div>
+                </form>
               </motion.div>
             </div>
           )}

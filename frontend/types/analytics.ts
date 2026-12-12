@@ -27,6 +27,10 @@ export interface AnalyticsData {
   profit?: number
   expenses?: number
   visitors?: number
+  conversion_rate?: number
+  traffic_sources?: Record<string, number>
+  country_statistics?: Record<string, number>
+  device_statistics?: Record<string, number>
 }
 
 export interface AnalyticsFilterParams {

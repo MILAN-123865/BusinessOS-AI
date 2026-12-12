@@ -35,6 +35,7 @@ from app.api.asset import router as asset_router
 from app.api.search import router as search_router
 from app.api.audit import router as audit_router
 from app.api.system_settings import router as settings_router
+from app.api.chat import router as chat_router
 
 # Setup structured logging configuration
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -272,6 +273,11 @@ app.include_router(
 
 app.include_router(
     settings_router,
+    prefix=settings.API_V1_PREFIX
+)
+
+app.include_router(
+    chat_router,
     prefix=settings.API_V1_PREFIX
 )
 

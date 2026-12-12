@@ -42,6 +42,8 @@ import {
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { useConfirm } from '@/components/providers/confirm-provider'
+import { useToast } from '@/components/providers/toast-provider'
 
 const taskSchema = z.object({
   title: z.string().min(1, 'Title is required').max(255),
@@ -64,6 +66,8 @@ const KANBAN_STATUSES = ['Todo', 'In Progress', 'Review', 'Testing', 'Completed'
 
 export default function TasksPage() {
   const user = useAuthStore((state) => state.user)
+  const confirm = useConfirm()
+  const toast = useToast()
 
   // React Query Hooks
   const { data: tasks = [], isLoading: tasksLoading, isError: tasksError } = useTasks()
@@ -158,15 +162,23 @@ export default function TasksPage() {
   }
 
   const handleDeleteTask = async (id: string, title: string) => {
-    if (!confirm(`Are you sure you want to delete task '${title}'?`)) return
+    const ok = await confirm({
+      title: 'Delete Task',
+      description: `Are you sure you want to delete task '${title}'?`,
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
     setSuccessMsg(null)
     setErrorMsg(null)
     try {
       await deleteTaskMutation.mutateAsync(id)
       setSuccessMsg(`Task '${title}' deleted successfully.`)
+      toast.success(`Task '${title}' deleted.`)
       if (activeTaskDetails?.id === id) setActiveTaskDetails(null)
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Task deletion failed.')
+      const msg = err.response?.data?.detail || 'Task deletion failed.'
+      setErrorMsg(msg)
+      toast.error(msg)
     }
   }
 

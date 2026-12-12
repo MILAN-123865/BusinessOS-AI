@@ -3,23 +3,31 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
-import { Mail, ArrowRight, Loader2, ArrowLeft } from 'lucide-react'
+import { Mail, ArrowRight, Loader2, ArrowLeft, AlertCircle } from 'lucide-react'
 import { BusinessOSLogo } from '@/components/ui/business-os-logo'
+import { forgotPasswordApi } from '@/api/auth'
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [devResetUrl, setDevResetUrl] = useState<string | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsLoading(true)
+    setError(null)
 
-    // Simulate API call for seamless UX
-    setTimeout(() => {
-      setIsLoading(false)
+    try {
+      const res = await forgotPasswordApi(email)
+      setDevResetUrl(res.dev_reset_url || null)
       setIsSubmitted(true)
-    }, 1000)
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || err?.message || 'Unable to process password reset request.')
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -68,6 +76,18 @@ export default function ForgotPasswordPage() {
               <p className="text-[#64748B] text-sm">
                 We've sent a password reset link to <span className="font-semibold text-[#0F172A]">{email}</span>.
               </p>
+              {devResetUrl && (
+                <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-left text-xs space-y-2">
+                  <p className="font-semibold text-[#0284C7]">Local Dev Reset Link Ready</p>
+                  <Link
+                    href={devResetUrl.replace(/^https?:\/\/[^/]+/, '')}
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#0369A1] underline break-all"
+                  >
+                    Open Reset Password Page
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                  </Link>
+                </div>
+              )}
               <div className="pt-4">
                 <Link href="/login" className="text-sm font-semibold text-[#0284C7] hover:text-[#0369A1] transition-colors inline-flex items-center">
                   <ArrowLeft className="h-4 w-4 mr-2" />
@@ -80,6 +100,13 @@ export default function ForgotPasswordPage() {
               <p className="text-sm text-[#64748B] text-center mb-6">
                 Enter your email address and we'll send you a link to reset your password.
               </p>
+
+              {error && (
+                <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-semibold text-[#334155]">Email address</label>

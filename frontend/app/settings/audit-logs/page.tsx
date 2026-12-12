@@ -1,128 +1,21 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ShieldAlert,
-  ShieldCheck,
   Search,
   Filter,
-  Download,
-  Activity,
-  Terminal,
   Clock,
   User,
-  Database,
-  Lock,
-  Layers,
-  Sparkles,
-  Bot,
-  AlertTriangle,
-  Info,
   RefreshCw,
+  Loader2,
 } from 'lucide-react'
 import { AppLayout } from '@/components/layout/app-layout'
 import { ExportDropdown } from '@/components/ui/export-dropdown'
+import { createAuditLogApi, getAuditLogsApi, LiveAuditEvent } from '@/api/audit'
 
-interface AuditEvent {
-  id: string
-  timestamp: string
-  actor: string
-  actorRole: string
-  module: 'Auth' | 'AI Copilot' | 'RBAC' | 'Commerce' | 'CRM' | 'Workflows' | 'System'
-  action: string
-  severity: 'INFO' | 'WARNING' | 'CRITICAL'
-  details: string
-  ipAddress: string
-  status: 'SUCCESS' | 'BLOCKED' | 'FLAGGED'
-}
-
-const INITIAL_AUDIT_LOGS: AuditEvent[] = [
-  {
-    id: 'aud-001',
-    timestamp: '2 mins ago',
-    actor: 'Milan Rathod',
-    actorRole: 'Super Administrator',
-    module: 'AI Copilot',
-    action: 'SQL_EXECUTE',
-    severity: 'INFO',
-    details: 'Executed safe readonly SQL: SELECT company_name, city, country FROM clients LIMIT 5',
-    ipAddress: '192.168.1.45',
-    status: 'SUCCESS',
-  },
-  {
-    id: 'aud-002',
-    timestamp: '14 mins ago',
-    actor: 'Simulated: Sales Executive',
-    actorRole: 'Sales & Client Executive',
-    module: 'RBAC',
-    action: 'POLICY_EVALUATION',
-    severity: 'WARNING',
-    details: 'Attempted access to roles.manage -> Blocked by RBAC middleware (403 Forbidden)',
-    ipAddress: '127.0.0.1',
-    status: 'BLOCKED',
-  },
-  {
-    id: 'aud-003',
-    timestamp: '32 mins ago',
-    actor: 'Milan Rathod',
-    actorRole: 'Super Administrator',
-    module: 'Auth',
-    action: 'LOGIN_SUCCESS',
-    severity: 'INFO',
-    details: 'OAuth2 JWT token issued for session (admin@example.com)',
-    ipAddress: '192.168.1.45',
-    status: 'SUCCESS',
-  },
-  {
-    id: 'aud-004',
-    timestamp: '1 hour ago',
-    actor: 'Autonomous Engine',
-    actorRole: 'System Daemon',
-    module: 'Workflows',
-    action: 'WORKFLOW_TRIGGERED',
-    severity: 'INFO',
-    details: 'Triggered "High-Value Order Auto-Dispatch" on Order #10248 ($1,440.00)',
-    ipAddress: 'Internal EventBus',
-    status: 'SUCCESS',
-  },
-  {
-    id: 'aud-005',
-    timestamp: '2 hours ago',
-    actor: 'Andrew Fuller',
-    actorRole: 'VP Sales & Operations',
-    module: 'CRM',
-    action: 'CLIENT_EXPORT',
-    severity: 'INFO',
-    details: 'Exported 91 client records via CSV Spreadsheet',
-    ipAddress: '10.216.212.6',
-    status: 'SUCCESS',
-  },
-  {
-    id: 'aud-006',
-    timestamp: '3 hours ago',
-    actor: 'Nancy Davolio',
-    actorRole: 'Sales Representative',
-    module: 'Commerce',
-    action: 'INVENTORY_QUERY',
-    severity: 'INFO',
-    details: 'Queried low-stock threshold <= 15 units across 77 products',
-    ipAddress: '10.216.212.8',
-    status: 'SUCCESS',
-  },
-  {
-    id: 'aud-007',
-    timestamp: '5 hours ago',
-    actor: 'External Gateway',
-    actorRole: 'Anonymous Client',
-    module: 'System',
-    action: 'UNAUTHORIZED_PROBE',
-    severity: 'CRITICAL',
-    details: 'Detected SQL mutation statement (DROP TABLE) in query param -> Sanitized & rejected',
-    ipAddress: '198.51.100.24',
-    status: 'FLAGGED',
-  },
-]
+type AuditEvent = LiveAuditEvent
 
 const AUDIT_EXPORT_COLUMNS = [
   { header: 'Event ID', key: 'id' },
@@ -138,10 +31,28 @@ const AUDIT_EXPORT_COLUMNS = [
 ]
 
 export default function AuditLogsPage() {
-  const [logs, setLogs] = useState<AuditEvent[]>(INITIAL_AUDIT_LOGS)
+  const [logs, setLogs] = useState<AuditEvent[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [isRecording, setIsRecording] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedSeverity, setSelectedSeverity] = useState<string>('ALL')
   const [selectedModule, setSelectedModule] = useState<string>('ALL')
+
+  const loadAuditLogs = async () => {
+    setIsLoading(true)
+    try {
+      const res = await getAuditLogsApi(undefined, 1, 100)
+      setLogs(res.logs || [])
+    } catch (err) {
+      console.error('Failed to fetch audit logs:', err)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadAuditLogs()
+  }, [])
 
   // Filter logs based on search and filters
   const filteredLogs = logs.filter((log) => {
@@ -158,49 +69,36 @@ export default function AuditLogsPage() {
     return matchesSearch && matchesSeverity && matchesModule
   })
 
-  // 1-Click Simulated Compliance Event Generator
-  const handleSimulateComplianceEvent = () => {
-    const randomEvents: Omit<AuditEvent, 'id' | 'timestamp'>[] = [
+  // Record a persistent compliance verification event in the database
+  const handleSimulateComplianceEvent = async () => {
+    const sampleEvents = [
       {
-        actor: 'Milan Rathod',
-        actorRole: 'Super Administrator',
-        module: 'AI Copilot',
-        action: 'TEXT_TO_SQL',
-        severity: 'INFO',
-        details: 'Queried Northwind orders table with total_amount aggregation',
-        ipAddress: '192.168.1.45',
-        status: 'SUCCESS',
+        action: 'AI_TEXT_TO_SQL',
+        title: 'Executed Read-Only Telemetry Query',
+        description: 'Queried Northwind orders and inventory metrics through AST-validated SQL sandbox',
       },
       {
-        actor: 'Simulated Persona',
-        actorRole: 'Read-Only Auditor',
-        module: 'RBAC',
-        action: 'MUTATION_DENIED',
-        severity: 'WARNING',
-        details: 'Blocked attempt to create task without tasks.manage grant',
-        ipAddress: '127.0.0.1',
-        status: 'BLOCKED',
+        action: 'RBAC_MUTATION_DENIED',
+        title: 'Blocked Unauthorized Policy Change',
+        description: 'Blocked attempt to modify organization settings without organization.manage grant (403 Forbidden)',
       },
       {
-        actor: 'Autonomous Engine',
-        actorRole: 'System Daemon',
-        module: 'Workflows',
-        action: 'LOW_STOCK_ALERT',
-        severity: 'INFO',
-        details: 'Dispatched restock notification for SKU NW-PROD-017 (Stock: 12 units)',
-        ipAddress: 'Internal EventBus',
-        status: 'SUCCESS',
+        action: 'WORKFLOW_LOW_STOCK_ALERT',
+        title: 'Dispatched Low-Stock Restock Event',
+        description: 'Triggered automated warehouse replenishment audit across SKU thresholds',
       },
     ]
 
-    const selected = randomEvents[Math.floor(Math.random() * randomEvents.length)]
-    const newLog: AuditEvent = {
-      id: `aud-${Date.now().toString().slice(-4)}`,
-      timestamp: 'Just now',
-      ...selected,
+    const selected = sampleEvents[Math.floor(Math.random() * sampleEvents.length)]
+    setIsRecording(true)
+    try {
+      const created = await createAuditLogApi(selected)
+      setLogs((prev) => [created, ...prev])
+    } catch (err) {
+      console.error('Failed to record audit event:', err)
+    } finally {
+      setIsRecording(false)
     }
-
-    setLogs((prev) => [newLog, ...prev])
   }
 
   const getSeverityBadge = (severity: AuditEvent['severity']) => {
@@ -252,11 +150,24 @@ export default function AuditLogsPage() {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={handleSimulateComplianceEvent}
-              className="flex items-center gap-1.5 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/40 px-3 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 transition-all cursor-pointer"
+              type="button"
+              suppressHydrationWarning
+              onClick={loadAuditLogs}
+              disabled={isLoading}
+              className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B132B] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 transition-all cursor-pointer"
             >
-              <RefreshCw size={13} />
-              <span>Simulate Event</span>
+              <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              suppressHydrationWarning
+              onClick={handleSimulateComplianceEvent}
+              disabled={isRecording}
+              className="flex items-center gap-1.5 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/40 px-3 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 transition-all cursor-pointer disabled:opacity-50"
+            >
+              {isRecording ? <Loader2 size={13} className="animate-spin" /> : <ShieldAlert size={13} />}
+              <span>{isRecording ? 'Recording...' : 'Record Event'}</span>
             </button>
             <ExportDropdown
               filename="BusinessOS_Security_Audit_Logs"
@@ -332,7 +243,16 @@ export default function AuditLogsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                {filteredLogs.length === 0 ? (
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-slate-400">
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 size={15} className="animate-spin text-sky-600" />
+                        Loading live audit ledger from database...
+                      </span>
+                    </td>
+                  </tr>
+                ) : filteredLogs.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="p-8 text-center text-slate-400">
                       No audit events match the selected filters.

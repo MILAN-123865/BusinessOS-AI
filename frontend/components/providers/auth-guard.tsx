@@ -4,7 +4,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 import { useAuthStore } from '@/store/authStore'
 
-const PUBLIC_PATHS = ['/', '/landing', '/login', '/register', '/signup', '/forgot-password']
+const PUBLIC_PATHS = ['/', '/landing', '/login', '/register', '/signup', '/forgot-password', '/reset-password']
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, accessToken } = useAuthStore()

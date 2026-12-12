@@ -131,6 +131,28 @@ def is_refresh_token(
     return payload.get("type") == "refresh"
 
 
+def create_password_reset_token(subject: str) -> str:
+    """Create a short-lived signed JWT dedicated to password reset flows."""
+    expire = datetime.now(timezone.utc) + timedelta(
+        minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
+    )
+    payload: dict[str, Any] = {
+        "sub": subject,
+        "exp": expire,
+        "iat": datetime.now(timezone.utc),
+        "type": "password_reset",
+    }
+    return _encode_token(payload, settings.JWT_SECRET_KEY)
+
+
+def decode_password_reset_token(token: str) -> dict[str, Any]:
+    """Decode and verify a password reset JWT token."""
+    payload = decode_token(token)
+    if payload.get("type") != "password_reset":
+        raise InvalidTokenError("Token is not a password reset token.")
+    return payload
+
+
 __all__ = [
     "get_password_hash",
     "verify_password",
@@ -139,5 +161,7 @@ __all__ = [
     "decode_token",
     "decode_refresh_token",
     "is_refresh_token",
+    "create_password_reset_token",
+    "decode_password_reset_token",
     "InvalidTokenError",
 ]

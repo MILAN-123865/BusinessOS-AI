@@ -10,7 +10,7 @@ from app.models.permission import Permission
 from app.models.role_permission import RolePermission
 from app.models.user import User
 from app.models.user_role import UserRole
-from app.dependencies.auth import get_current_active_user
+from app.dependencies.auth import check_permissions, get_current_active_user
 from app.schemas.role import (
     RoleCreate,
     RoleUpdate,
@@ -152,7 +152,7 @@ async def get_role(
 async def create_role(
     payload: RoleCreate,
     db: AsyncSession = Depends(get_db_session),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(check_permissions(["roles.manage"]))
 ) -> dict:
     role = Role(
         name=payload.name,
@@ -193,7 +193,7 @@ async def update_role(
     role_id: UUID,
     payload: RoleUpdate,
     db: AsyncSession = Depends(get_db_session),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(check_permissions(["roles.manage"]))
 ) -> dict:
     result = await db.execute(
         select(Role)
@@ -247,7 +247,7 @@ async def update_role(
 async def delete_role(
     role_id: UUID,
     db: AsyncSession = Depends(get_db_session),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(check_permissions(["roles.manage"]))
 ) -> dict:
     result = await db.execute(
         select(Role)
@@ -378,7 +378,7 @@ async def get_permission_roles(
 async def create_permission(
     payload: PermissionCreate,
     db: AsyncSession = Depends(get_db_session),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(check_permissions(["permissions.manage"]))
 ) -> dict:
     result = await db.execute(select(Permission).where(Permission.name == payload.name))
     if result.scalar():
@@ -401,7 +401,7 @@ async def update_permission(
     perm_id: UUID,
     payload: PermissionUpdate,
     db: AsyncSession = Depends(get_db_session),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(check_permissions(["permissions.manage"]))
 ) -> dict:
     result = await db.execute(select(Permission).where(Permission.id == perm_id))
     perm = result.scalar()
@@ -425,7 +425,7 @@ async def update_permission(
 async def delete_permission(
     perm_id: UUID,
     db: AsyncSession = Depends(get_db_session),
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(check_permissions(["permissions.manage"]))
 ) -> dict:
     result = await db.execute(
         select(Permission)

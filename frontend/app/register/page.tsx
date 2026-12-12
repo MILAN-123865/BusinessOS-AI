@@ -57,7 +57,7 @@ export default function RegisterPage() {
       const firstName = nameParts[0]
       const lastName = nameParts.slice(1).join(' ') || ''
 
-      // Call registration endpoint or fallback to simulated account setup
+      // Call real registration endpoint
       const response = await fetch(`${API_BASE_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -71,24 +71,15 @@ export default function RegisterPage() {
       })
 
       const resData = await response.json().catch(() => null)
-      const registeredUser = resData?.user || {
-        id: `user-${Date.now()}`,
-        email: data.email,
-        first_name: firstName,
-        last_name: lastName,
-        is_superuser: true,
-        is_verified: true,
-        is_active: true,
-        roles: ['Organization Admin'],
-        permissions: ['permissions.manage'],
-        organization_id: 'org-1',
-        department_id: 'dept-1'
+
+      if (!response.ok) {
+        throw new Error(resData?.detail || 'Failed to register account. Please check your details.')
       }
 
       useAuthStore.getState().setAuth(
-        registeredUser,
-        resData?.access_token || 'mock-access-token-' + Date.now(),
-        resData?.refresh_token || 'mock-refresh-token-' + Date.now()
+        resData.user,
+        resData.access_token,
+        resData.refresh_token
       )
 
       setSuccess(true)
@@ -252,6 +243,7 @@ export default function RegisterPage() {
 
           <button
             type="submit"
+            suppressHydrationWarning
             disabled={isLoading}
             className="w-full mt-2 flex items-center justify-center gap-2 rounded-xl bg-[#0284C7] py-3 text-sm font-semibold text-white shadow-lg shadow-sky-500/25 transition-all hover:bg-[#0369A1] disabled:opacity-50 cursor-pointer"
           >

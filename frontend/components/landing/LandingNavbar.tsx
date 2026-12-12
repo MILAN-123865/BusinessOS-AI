@@ -75,6 +75,8 @@ export function LandingNavbar() {
           <div className="flex items-center gap-2 md:hidden">
             <ThemeToggle />
             <button
+              type="button"
+              suppressHydrationWarning
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label="Toggle Navigation Menu"
               className="rounded-lg p-2 text-[#475569] dark:text-slate-300 hover:bg-[#E0F2FE] dark:hover:bg-slate-800 hover:text-[#0284C7] transition-colors"

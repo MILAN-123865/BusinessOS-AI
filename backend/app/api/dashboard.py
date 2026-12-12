@@ -28,8 +28,10 @@ async def get_dashboard_overview(
     
     now = datetime.now(timezone.utc)
     today = now.date()
-    week_ago = today - timedelta(days=7)
-    month_ago = today - timedelta(days=30)
+    latest_date = (await db.execute(select(func.max(AnalyticsData.date)))).scalar()
+    anchor_date = latest_date if (latest_date and latest_date < (today - timedelta(days=7))) else today
+    week_ago = anchor_date - timedelta(days=7)
+    month_ago = anchor_date - timedelta(days=30)
     
     # Basic counts
     active_employees_count = (await db.execute(select(func.count(User.id)).where(User.is_active == True))).scalar() or 0
@@ -38,7 +40,7 @@ async def get_dashboard_overview(
     orders_count = (await db.execute(select(func.count(Order.id)))).scalar() or 0
     
     # Analytics data
-    todays_analytics = (await db.execute(select(AnalyticsData).where(AnalyticsData.date == today))).scalar_one_or_none()
+    todays_analytics = (await db.execute(select(AnalyticsData).where(AnalyticsData.date == anchor_date))).scalar_one_or_none()
     
     # Aggregated metrics for week and month
     weekly_stats = (await db.execute(
@@ -72,7 +74,7 @@ async def get_dashboard_overview(
     recent_orders_res = await db.execute(select(Order).order_by(Order.order_date.desc()).limit(5))
     recent_orders = [{"id": str(o.id), "order_number": o.order_number, "total_amount": float(o.total_amount), "status": o.status} for o in recent_orders_res.scalars().all()]
 
-    # Chart data (last 6 months aggregated by month, just mocking for now since SQLite/PG date functions differ, but we can do a simple limit)
+    # Chart data (latest 30 analytics snapshots in chronological order)
     chart_res = await db.execute(select(AnalyticsData).order_by(AnalyticsData.date.desc()).limit(30))
     chart_data = list(chart_res.scalars().all())
     chart_data.reverse()
@@ -81,14 +83,23 @@ async def get_dashboard_overview(
         for d in chart_data
     ]
 
-    # Employee Growth (Mocking for now as we don't have historical employee joining dates readily accessible here)
+    # Employee Growth computed dynamically from active User.created_at timestamps
+    users_res = await db.execute(
+        select(User.created_at)
+        .where(User.is_active == True, User.is_deleted == False)
+        .order_by(User.created_at.asc())
+    )
+    user_dates = [row[0] for row in users_res.all() if row[0] is not None]
+    monthly_buckets: dict[str, int] = {}
+    running_total = 0
+    for created_dt in user_dates:
+        running_total += 1
+        label = created_dt.strftime("%b %Y")
+        monthly_buckets[label] = running_total
     employee_growth = [
-        {"name": "Jan", "count": 5},
-        {"name": "Feb", "count": 8},
-        {"name": "Mar", "count": 15},
-        {"name": "Apr", "count": 22},
-        {"name": "May", "count": active_employees_count},
-    ]
+        {"name": label, "count": count}
+        for label, count in list(monthly_buckets.items())[-6:]
+    ] or [{"name": now.strftime("%b %Y"), "count": active_employees_count}]
 
     # Projects by Status
     proj_status_res = await db.execute(select(Project.status, func.count(Project.id)).group_by(Project.status))
@@ -244,5 +255,74 @@ async def get_notifications(
         "success": True,
         "message": "Notifications fetched successfully.",
         "data": data,
+        "errors": None
+    }
+
+
+@router.get("/ai-insights", status_code=status.HTTP_200_OK)
+async def get_ai_insights(
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_active_user)
+) -> dict:
+    from app.models.commerce import AnalyticsData, Inventory
+    from app.models.finance import Invoice
+
+    total_rev = float((await db.execute(select(func.sum(AnalyticsData.revenue)))).scalar() or 0.0)
+    total_profit = float((await db.execute(select(func.sum(AnalyticsData.profit)))).scalar() or 0.0)
+    completed_tasks = int((await db.execute(select(func.count(Task.id)).where(Task.status == "Completed"))).scalar() or 0)
+    open_tasks = int((await db.execute(select(func.count(Task.id)).where(Task.status != "Completed"))).scalar() or 0)
+    low_stock_count = int((await db.execute(select(func.count(Inventory.id)).where(Inventory.quantity <= 15))).scalar() or 0)
+    overdue_invoices = int((await db.execute(select(func.count(Invoice.id)).where(Invoice.status == "Overdue"))).scalar() or 0)
+
+    margin_pct = round((total_profit / total_rev) * 100, 1) if total_rev > 0 else 0.0
+
+    recommendations = []
+    if low_stock_count > 0:
+        recommendations.append({
+            "title": f"Restock {low_stock_count} Low-Inventory SKUs",
+            "description": f"{low_stock_count} products are at or below 15 units in warehouse stock.",
+            "priority": "High"
+        })
+    if overdue_invoices > 0:
+        recommendations.append({
+            "title": f"Follow Up on {overdue_invoices} Overdue Invoices",
+            "description": "Trigger automated escalation workflows for unsettled client receivables.",
+            "priority": "High"
+        })
+    if open_tasks > 0:
+        recommendations.append({
+            "title": f"Prioritize {open_tasks} Open Workspace Tasks",
+            "description": "Review sprint assignments across active projects to maintain delivery velocity.",
+            "priority": "Medium"
+        })
+
+    return {
+        "success": True,
+        "message": "AI executive insights generated from live database metrics.",
+        "data": {
+            "summary": (
+                f"Realized ${total_rev:,.2f} cumulative revenue (${total_profit:,.2f} net profit, "
+                f"{margin_pct}% margin) with {completed_tasks} completed tasks and {open_tasks} active tasks."
+            ),
+            "trends": [
+                {
+                    "category": "revenue",
+                    "type": "positive" if total_profit >= 0 else "negative",
+                    "title": "Operating Revenue & Margin",
+                    "metric": f"${total_rev:,.0f} Revenue ({margin_pct}% Margin)",
+                    "description": f"Cumulative net profit stands at ${total_profit:,.2f} across tracked ledger periods.",
+                    "impact": "Live financial telemetry from AnalyticsData ledger."
+                },
+                {
+                    "category": "tasks",
+                    "type": "neutral",
+                    "title": "Execution Velocity",
+                    "metric": f"{completed_tasks} Completed / {open_tasks} Open",
+                    "description": f"Current operational task backlog includes {low_stock_count} low-stock alerts.",
+                    "impact": "Synced directly with Kanban task board and inventory levels."
+                }
+            ],
+            "recommendations": recommendations
+        },
         "errors": None
     }

@@ -41,6 +41,8 @@ import {
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { useConfirm } from '@/components/providers/confirm-provider'
+import { useToast } from '@/components/providers/toast-provider'
 
 const projectSchema = z.object({
   name: z.string().min(1, 'Project name is required').max(255),
@@ -73,6 +75,8 @@ type MilestoneFormValues = z.infer<typeof milestoneSchema>
 
 export default function ProjectsPage() {
   const user = useAuthStore((state) => state.user)
+  const confirm = useConfirm()
+  const toast = useToast()
 
   // React Query Hooks
   const { data: projects = [], isLoading: projectsLoading, isError: projectsError } = useProjects()
@@ -184,14 +188,22 @@ export default function ProjectsPage() {
   }
 
   const handleDeleteProject = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete project '${name}'?`)) return
+    const ok = await confirm({
+      title: 'Delete Project',
+      description: `Are you sure you want to delete project '${name}'?`,
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
     setSuccessMsg(null)
     setErrorMsg(null)
     try {
       await deleteProjectMutation.mutateAsync(id)
       setSuccessMsg(`Project '${name}' deleted successfully.`)
+      toast.success(`Project '${name}' deleted.`)
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Project deletion failed.')
+      const msg = err.response?.data?.detail || 'Project deletion failed.'
+      setErrorMsg(msg)
+      toast.error(msg)
     }
   }
 
@@ -244,7 +256,12 @@ export default function ProjectsPage() {
 
   const handleRemoveMember = async (memberId: string) => {
     if (!activeMembersProject) return
-    if (!confirm('Remove this member from the project?')) return
+    const ok = await confirm({
+      title: 'Remove Project Member',
+      description: 'Remove this member from the project?',
+      confirmLabel: 'Remove',
+    })
+    if (!ok) return
     setSuccessMsg(null)
     setErrorMsg(null)
     try {
@@ -253,11 +270,14 @@ export default function ProjectsPage() {
         memberId,
       })
       setSuccessMsg('Member removed successfully.')
+      toast.success('Member removed from project.')
       
       const updated = projects.find((p) => p.id === activeMembersProject.id)
       if (updated) setActiveMembersProject(updated)
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Remove member failed.')
+      const msg = err.response?.data?.detail || 'Remove member failed.'
+      setErrorMsg(msg)
+      toast.error(msg)
     }
   }
 
@@ -308,7 +328,12 @@ export default function ProjectsPage() {
 
   const handleDeleteMilestone = async (milestoneId: string, name: string) => {
     if (!activeMilestonesProject) return
-    if (!confirm(`Delete milestone '${name}'?`)) return
+    const ok = await confirm({
+      title: 'Delete Milestone',
+      description: `Delete milestone '${name}'?`,
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
     setSuccessMsg(null)
     setErrorMsg(null)
     try {
@@ -317,11 +342,14 @@ export default function ProjectsPage() {
         milestoneId,
       })
       setSuccessMsg(`Milestone '${name}' removed.`)
+      toast.success(`Milestone '${name}' deleted.`)
       
       const updated = projects.find((p) => p.id === activeMilestonesProject.id)
       if (updated) setActiveMilestonesProject(updated)
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Delete milestone failed.')
+      const msg = err.response?.data?.detail || 'Delete milestone failed.'
+      setErrorMsg(msg)
+      toast.error(msg)
     }
   }
 

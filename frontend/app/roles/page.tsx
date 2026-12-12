@@ -25,9 +25,13 @@ import {
 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { useConfirm } from '@/components/providers/confirm-provider'
+import { useToast } from '@/components/providers/toast-provider'
 
 export default function RolesPage() {
   const user = useAuthStore((state) => state.user)
+  const confirm = useConfirm()
+  const toast = useToast()
   const { data: roles = [], isLoading: rolesLoading, isError: rolesError } = useRoles()
   const { data: permissions = [], isLoading: permsLoading } = usePermissions()
 
@@ -158,14 +162,22 @@ export default function RolesPage() {
   }
 
   const handleDeleteRole = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete the role '${name}'? This action cannot be undone.`)) return
+    const ok = await confirm({
+      title: 'Delete Role',
+      description: `Are you sure you want to delete the role '${name}'? This action cannot be undone.`,
+      confirmLabel: 'Delete Role',
+    })
+    if (!ok) return
     setSuccessMsg(null)
     setErrorMsg(null)
     try {
       await deleteMutation.mutateAsync(id)
       setSuccessMsg(`Role '${name}' deleted successfully.`)
+      toast.success(`Role '${name}' deleted.`)
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Failed to delete role.')
+      const msg = err.response?.data?.detail || 'Failed to delete role.'
+      setErrorMsg(msg)
+      toast.error(msg)
     }
   }
 

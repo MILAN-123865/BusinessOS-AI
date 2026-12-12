@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   db:
     image: postgres:15-alpine
@@ -23,6 +21,11 @@ services:
     container_name: businessos_redis
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   backend:
     build:
@@ -36,21 +39,32 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - JWT_SECRET_KEY=super_secret_jwt_key_for_development_change_in_production
       - JWT_REFRESH_SECRET_KEY=super_secret_refresh_key_at_least_32_chars_prod
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - CORS_ALLOWED_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - ./backend:/app
-    # Note: Uvicorn auto-reload for dev mode
+      - backend_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      target: development
     container_name: businessos_frontend
     ports:
       - "3000:3000"
@@ -61,7 +75,9 @@ services:
       - /app/node_modules
       - /app/.next
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:
+  backend_uploads:
