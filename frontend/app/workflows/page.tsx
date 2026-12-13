@@ -30,7 +30,17 @@ import {
   Users,
 } from 'lucide-react'
 import { AppLayout } from '@/components/layout/app-layout'
-import { useWorkflows, useUpdateWorkflowStatus } from '@/hooks/useWorkflow'
+import {
+  useWorkflows,
+  useCreateWorkflow,
+  useUpdateWorkflowStatus,
+  useWorkflowExecutions,
+  useRunWorkflow,
+  useDeleteWorkflow,
+} from '@/hooks/useWorkflow'
+import { useToast } from '@/components/providers/toast-provider'
+import { useConfirm } from '@/components/providers/confirm-provider'
+import { Workflow } from '@/types/workflow'
 
 interface WorkflowStep {
   id: string
@@ -213,6 +223,78 @@ const INITIAL_WORKFLOWS: WorkflowDefinition[] = [
   }
 ]
 
+function inferCategoryFromTrigger(triggerType: string): WorkflowDefinition['category'] {
+  const t = triggerType.toUpperCase()
+  if (t.includes('INVOICE') || t.includes('FINANCE')) return 'Finance'
+  if (t.includes('STOCK') || t.includes('INVENTORY')) return 'Inventory'
+  if (t.includes('HR') || t.includes('EMPLOYEE') || t.includes('ONBOARD')) return 'HR'
+  if (t.includes('CLIENT') || t.includes('CRM')) return 'CRM'
+  return 'Commerce'
+}
+
+function mapBackendWorkflow(bw: Workflow): WorkflowDefinition {
+  const starterMatch = INITIAL_WORKFLOWS.find((w) => w.id === bw.id)
+  if (starterMatch) {
+    return {
+      ...starterMatch,
+      name: bw.name || starterMatch.name,
+      description: bw.description || starterMatch.description,
+      status: bw.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
+      executionsCount: bw.executionCount ?? starterMatch.executionsCount,
+      successRate: `${Number(bw.successRate ?? 100).toFixed(1)}%`,
+      lastRun: bw.lastRunAt ? new Date(bw.lastRunAt).toLocaleString() : starterMatch.lastRun,
+    }
+  }
+
+  const triggerType = bw.trigger?.type || 'MANUAL'
+  const category = (bw.trigger?.config?.category as WorkflowDefinition['category']) || inferCategoryFromTrigger(triggerType)
+
+  const actionSteps: WorkflowStep[] = (bw.actions || []).map((act, idx) => ({
+    id: act.id || `act-${idx}`,
+    type: act.type.includes('AI') ? 'ai' : 'action',
+    name: act.type.replace(/_/g, ' '),
+    description:
+      (act.config?.description as string) ||
+      `Automated action step (${act.type}) dispatched by engine`,
+    icon: act.type.includes('EMAIL') ? Mail : act.type.includes('AI') ? Bot : CheckSquare,
+    badge: act.type.includes('AI') ? 'AI Engine' : 'Action',
+  }))
+
+  return {
+    id: bw.id,
+    name: bw.name,
+    category,
+    status: bw.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
+    executionsCount: bw.executionCount ?? 0,
+    successRate: `${Number(bw.successRate ?? 100).toFixed(1)}%`,
+    lastRun: bw.lastRunAt ? new Date(bw.lastRunAt).toLocaleString() : 'Never',
+    description: bw.description || 'Persisted automation pipeline.',
+    triggerEvent: triggerType,
+    steps: [
+      {
+        id: `trig-${bw.id}`,
+        type: 'trigger',
+        name: triggerType.replace(/_/g, ' '),
+        description: 'Event trigger monitored by BusinessOS rule engine',
+        icon: Database,
+        badge: 'Trigger',
+      },
+      ...(actionSteps.length > 0
+        ? actionSteps
+        : [
+            {
+              id: `default-act-${bw.id}`,
+              type: 'action' as const,
+              name: 'Dispatch Workspace Action',
+              description: 'Executes configured workspace action pipeline',
+              icon: CheckSquare,
+              badge: 'Action',
+            },
+          ]),
+    ],
+  }
+}
+
 export default function WorkflowsPage() {
   const [workflows, setWorkflows] = useState<WorkflowDefinition[]>(INITIAL_WORKFLOWS)
   const [selectedWorkflow, setSelectedWorkflow] = useState<WorkflowDefinition>(INITIAL_WORKFLOWS[0])
@@ -220,55 +302,69 @@ export default function WorkflowsPage() {
   const [simulationActiveStep, setSimulationActiveStep] = useState<number>(-1)
   const [simulationLogs, setSimulationLogs] = useState<string[]>([])
 
+  const toast = useToast()
+  const confirm = useConfirm()
   const { data: dbWorkflows } = useWorkflows()
+  const createWorkflowMutation = useCreateWorkflow()
   const updateStatusMutation = useUpdateWorkflowStatus()
+  const runWorkflowMutation = useRunWorkflow()
+  const deleteWorkflowMutation = useDeleteWorkflow()
+  const { data: persistedExecutions = [] } = useWorkflowExecutions(selectedWorkflow.id)
 
   useEffect(() => {
     if (dbWorkflows && dbWorkflows.length > 0) {
-      setWorkflows((prev) => {
-        const updated = [...prev]
-        for (const bw of dbWorkflows) {
-          const existingIdx = updated.findIndex((w) => w.id === bw.id)
-          if (existingIdx >= 0) {
-            updated[existingIdx] = {
-              ...updated[existingIdx],
-              status: (bw.status === 'ACTIVE' || bw.status === 'PAUSED' ? bw.status : 'ACTIVE') as any,
-              executionsCount: bw.executionCount || updated[existingIdx].executionsCount,
-            }
-          }
-        }
-        return updated
-      })
+      const mappedDb = dbWorkflows.map(mapBackendWorkflow)
+      setWorkflows(mappedDb)
+      setSelectedWorkflow((prev) => mappedDb.find((w) => w.id === prev.id) || mappedDb[0])
     }
   }, [dbWorkflows])
-  
+
+  // Sync persisted execution history into console when switching workflows
+  useEffect(() => {
+    if (!isSimulating) {
+      if (persistedExecutions.length > 0 && persistedExecutions[0].logs?.length > 0) {
+        setSimulationLogs(persistedExecutions[0].logs)
+      } else {
+        setSimulationLogs([])
+      }
+      setSimulationActiveStep(-1)
+    }
+  }, [selectedWorkflow.id, persistedExecutions, isSimulating])
+
   // Create Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [newWfName, setNewWfName] = useState('')
   const [newWfCategory, setNewWfCategory] = useState<'Commerce' | 'Inventory' | 'HR' | 'Finance' | 'CRM'>('Commerce')
   const [newWfDesc, setNewWfDesc] = useState('')
 
-  const handleToggleStatus = (id: string) => {
+  const handleToggleStatus = async (id: string) => {
     const target = workflows.find((w) => w.id === id)
-    if (target) {
-      const nextStatus = target.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE'
-      updateStatusMutation.mutate({ id, status: nextStatus as any })
+    if (!target) return
+    const nextStatus = target.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE'
+    try {
+      await updateStatusMutation.mutateAsync({ id, status: nextStatus })
+      toast.success(`Workflow "${target.name}" ${nextStatus === 'ACTIVE' ? 'activated' : 'paused'}.`)
+    } catch {
+      toast.error('Failed to update workflow status.')
     }
-
-    setWorkflows((prev) =>
-      prev.map((wf) => {
-        if (wf.id === id) {
-          const nextStatus = wf.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE'
-          const updated = { ...wf, status: nextStatus as 'ACTIVE' | 'PAUSED' }
-          if (selectedWorkflow.id === id) setSelectedWorkflow(updated)
-          return updated
-        }
-        return wf
-      })
-    )
   }
 
-  // Interactive 1-Click Simulation Runner
+  const handleDeleteWorkflow = async (wf: WorkflowDefinition) => {
+    const ok = await confirm({
+      title: 'Delete Workflow',
+      description: `Are you sure you want to delete "${wf.name}"?`,
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
+    try {
+      await deleteWorkflowMutation.mutateAsync(wf.id)
+      toast.success(`Workflow "${wf.name}" deleted.`)
+    } catch {
+      toast.error('Failed to delete workflow.')
+    }
+  }
+
+  // Interactive 1-Click Persisted Run Executor
   const handleRunSimulation = async () => {
     if (isSimulating) return
     setIsSimulating(true)
@@ -276,81 +372,70 @@ export default function WorkflowsPage() {
     setSimulationActiveStep(0)
 
     const addLog = (msg: string) => {
-      setSimulationLogs((prev) => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`])
+      setSimulationLogs((prev) => [...prev, msg])
     }
 
-    addLog(`🚀 Starting simulated trigger for: "${selectedWorkflow.name}"...`)
-    addLog(`📥 Listening on event stream: ${selectedWorkflow.triggerEvent}`)
+    addLog(`[${new Date().toLocaleTimeString()}] Starting persisted run for: "${selectedWorkflow.name}"...`)
 
     for (let i = 0; i < selectedWorkflow.steps.length; i++) {
       setSimulationActiveStep(i)
       const step = selectedWorkflow.steps[i]
-      await new Promise((resolve) => setTimeout(resolve, 800))
-      addLog(`⚡ Step ${i + 1} (${step.name}): ${step.description} - COMPLETED [Latency: 42ms]`)
+      await new Promise((resolve) => setTimeout(resolve, 350))
+      addLog(`[${new Date().toLocaleTimeString()}] Step ${i + 1} (${step.name}): ${step.description}`)
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    addLog(`✅ Workflow completed successfully! State committed to database.`)
-    setIsSimulating(false)
-    setSimulationActiveStep(-1)
-
-    // Increment execution count
-    setWorkflows((prev) =>
-      prev.map((wf) =>
-        wf.id === selectedWorkflow.id
-          ? { ...wf, executionsCount: wf.executionsCount + 1, lastRun: 'Just now' }
-          : wf
-      )
-    )
+    try {
+      const execution = await runWorkflowMutation.mutateAsync(selectedWorkflow.id)
+      if (execution?.logs?.length) {
+        setSimulationLogs(execution.logs)
+      } else {
+        addLog(`[${new Date().toLocaleTimeString()}] Execution committed to database (${execution.id}).`)
+      }
+      toast.success(`Workflow "${selectedWorkflow.name}" executed & logged.`)
+    } catch (err: any) {
+      addLog(`[${new Date().toLocaleTimeString()}] Error executing workflow: ${err?.message || 'Request failed'}`)
+      toast.error('Workflow execution failed.')
+    } finally {
+      setIsSimulating(false)
+      setSimulationActiveStep(-1)
+    }
   }
 
-  const handleCreateWorkflow = (e: React.FormEvent) => {
+  const handleCreateWorkflow = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newWfName.trim()) return
 
-    const newWf: WorkflowDefinition = {
-      id: `wf-${Date.now()}`,
-      name: newWfName.trim(),
-      category: newWfCategory,
-      status: 'ACTIVE',
-      executionsCount: 0,
-      successRate: '100%',
-      lastRun: 'Never',
-      description: newWfDesc.trim() || 'Custom automated business rule.',
-      triggerEvent: `${newWfCategory.toLowerCase()}.event_triggered`,
-      steps: [
-        {
-          id: 's1',
-          type: 'trigger',
-          name: `${newWfCategory} Event Trigger`,
-          description: 'Monitors database table mutations',
-          icon: Database,
-          badge: 'Trigger'
+    try {
+      const created = await createWorkflowMutation.mutateAsync({
+        name: newWfName.trim(),
+        description: newWfDesc.trim() || 'Custom automated business rule.',
+        trigger: {
+          type: `${newWfCategory.toUpperCase()}_EVENT_TRIGGERED`,
+          config: { category: newWfCategory },
         },
-        {
-          id: 's2',
-          type: 'ai',
-          name: 'AI Rule Validation',
-          description: 'BusinessOS Copilot verifies payload structure',
-          icon: Bot,
-          badge: 'AI Engine'
-        },
-        {
-          id: 's3',
-          type: 'action',
-          name: 'Dispatch Workspace Action',
-          description: 'Executes automated task or notification',
-          icon: CheckSquare,
-          badge: 'Action'
-        }
-      ]
+        actions: [
+          {
+            id: 'act-ai-1',
+            type: 'AI_RULE_VALIDATION',
+            config: { description: 'BusinessOS Copilot verifies payload structure' },
+            nextActionId: 'act-dispatch-2',
+          },
+          {
+            id: 'act-dispatch-2',
+            type: 'DISPATCH_WORKSPACE_ACTION',
+            config: { description: 'Executes automated task or notification' },
+          },
+        ],
+      })
+      const mapped = mapBackendWorkflow(created)
+      setSelectedWorkflow(mapped)
+      toast.success(`Created & saved workflow "${created.name}".`)
+      setIsCreateOpen(false)
+      setNewWfName('')
+      setNewWfDesc('')
+    } catch {
+      toast.error('Failed to save workflow.')
     }
-
-    setWorkflows((prev) => [newWf, ...prev])
-    setSelectedWorkflow(newWf)
-    setIsCreateOpen(false)
-    setNewWfName('')
-    setNewWfDesc('')
   }
 
   return (
@@ -427,16 +512,28 @@ export default function WorkflowsPage() {
                         </span>
                       </div>
 
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleToggleStatus(wf.id)
-                        }}
-                        className="rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                        title={wf.status === 'ACTIVE' ? 'Pause Workflow' : 'Activate Workflow'}
-                      >
-                        {wf.status === 'ACTIVE' ? <Pause size={13} /> : <Play size={13} />}
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleToggleStatus(wf.id)
+                          }}
+                          className="rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                          title={wf.status === 'ACTIVE' ? 'Pause Workflow' : 'Activate Workflow'}
+                        >
+                          {wf.status === 'ACTIVE' ? <Pause size={13} /> : <Play size={13} />}
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleDeleteWorkflow(wf)
+                          }}
+                          className="rounded-lg p-1 text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                          title="Delete Workflow"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </div>
 
                     <h3 className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-sky-600 dark:group-hover:text-sky-300 transition-colors">

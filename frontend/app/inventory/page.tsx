@@ -21,10 +21,12 @@ import {
 } from 'lucide-react'
 import { AppLayout } from '@/components/layout/app-layout'
 import { ExportDropdown } from '@/components/ui/export-dropdown'
-import { useProducts, useInventory } from '@/hooks/useInventory'
+import { useProducts, useInventory, useUpdateInventory } from '@/hooks/useInventory'
+import { useToast } from '@/components/providers/toast-provider'
 
 interface InventoryItem {
   id: string
+  inventoryId?: string
   sku: string
   name: string
   category: string
@@ -132,22 +134,26 @@ export default function InventoryPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [filterLowStockOnly, setFilterLowStockOnly] = useState(false)
 
+  const toast = useToast()
   const { data: dbProducts } = useProducts()
   const { data: dbInventory } = useInventory()
+  const updateInventoryMutation = useUpdateInventory()
 
   useEffect(() => {
     if (dbProducts && dbProducts.length > 0) {
-      const invMap = new Map<string, number>()
+      const invMap = new Map<string, { id: string; quantity: number }>()
       if (dbInventory && Array.isArray(dbInventory)) {
         for (const inv of dbInventory) {
-          invMap.set(inv.product_id, inv.quantity)
+          invMap.set(inv.product_id, { id: inv.id, quantity: inv.quantity })
         }
       }
 
       const mapped: InventoryItem[] = dbProducts.map((p, idx) => {
-        const unitsInStock = invMap.get(p.id) ?? (p.sku ? parseInt(p.sku.replace(/\D/g, '').slice(-2)) || 25 : 25)
+        const invRecord = invMap.get(p.id)
+        const unitsInStock = invRecord?.quantity ?? (p.sku ? parseInt(p.sku.replace(/\D/g, '').slice(-2)) || 25 : 25)
         return {
           id: p.id,
+          inventoryId: invRecord?.id,
           sku: p.sku || `NW-SKU-${1000 + idx}`,
           name: p.name,
           category: p.category || 'General',
@@ -222,16 +228,34 @@ export default function InventoryPage() {
     }, 1200)
   }
 
-  const handleReorderStock = (itemId: string, addQty: number = 25) => {
+  const handleReorderStock = async (itemId: string, addQty: number = 25) => {
+    const target = items.find((it) => it.id === itemId)
+    if (!target) return
+    const nextQty = target.unitsInStock + addQty
+
     setItems((prev) =>
       prev.map((it) =>
         it.id === itemId
-          ? { ...it, unitsInStock: it.unitsInStock + addQty, unitsOnOrder: Math.max(0, it.unitsOnOrder - addQty) }
+          ? { ...it, unitsInStock: nextQty, unitsOnOrder: Math.max(0, it.unitsOnOrder - addQty) }
           : it
       )
     )
     if (scannedItem && scannedItem.id === itemId) {
-      setScannedItem((prev) => (prev ? { ...prev, unitsInStock: prev.unitsInStock + addQty } : null))
+      setScannedItem((prev) => (prev ? { ...prev, unitsInStock: nextQty } : null))
+    }
+
+    if (target.inventoryId) {
+      try {
+        await updateInventoryMutation.mutateAsync({
+          id: target.inventoryId,
+          payload: { quantity: nextQty },
+        })
+        toast.success(`Added +${addQty} units to ${target.name} (Stock: ${nextQty}).`)
+      } catch {
+        toast.error(`Failed to persist restock for ${target.name}.`)
+      }
+    } else {
+      toast.info(`Updated local stock preview for ${target.name} (+${addQty}).`)
     }
   }
 

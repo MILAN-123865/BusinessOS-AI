@@ -12,7 +12,7 @@ class ProductBase(BaseModel):
     is_active: bool = True
 
 class ProductCreate(ProductBase):
-    organization_id: UUID
+    organization_id: Optional[UUID] = None
 
 class ProductUpdate(BaseModel):
     name: Optional[str] = None
@@ -36,7 +36,7 @@ class OrderBase(BaseModel):
     status: str = "Pending"
 
 class OrderCreate(OrderBase):
-    organization_id: UUID
+    organization_id: Optional[UUID] = None
 
 class OrderUpdate(BaseModel):
     status: Optional[str] = None
@@ -56,7 +56,7 @@ class InventoryBase(BaseModel):
     location: Optional[str] = None
 
 class InventoryCreate(InventoryBase):
-    organization_id: UUID
+    organization_id: Optional[UUID] = None
 
 class InventoryUpdate(BaseModel):
     quantity: Optional[int] = None

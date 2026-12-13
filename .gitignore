@@ -84,3 +84,6 @@ build/
 *.log
 logs/
 .system_generated/
+*.tsbuildinfo
+backend/uploads/documents/*
+!backend/uploads/documents/.gitkeep

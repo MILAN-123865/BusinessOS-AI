@@ -1,5 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getWorkflowsApi, getWorkflowApi, createWorkflowApi, updateWorkflowStatusApi, getWorkflowExecutionsApi } from '../api/workflow'
+import {
+  getWorkflowsApi,
+  getWorkflowApi,
+  createWorkflowApi,
+  updateWorkflowStatusApi,
+  getWorkflowExecutionsApi,
+  runWorkflowApi,
+  deleteWorkflowApi,
+} from '../api/workflow'
 import { WorkflowCreateData, WorkflowStatus } from '../types/workflow'
 
 export const useWorkflows = () => {
@@ -44,5 +52,27 @@ export const useWorkflowExecutions = (workflowId: string) => {
     queryFn: () => getWorkflowExecutionsApi(workflowId),
     enabled: !!workflowId,
     refetchInterval: 10000, // Poll for execution updates
+  })
+}
+
+export const useRunWorkflow = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (workflowId: string) => runWorkflowApi(workflowId),
+    onSuccess: (_, workflowId) => {
+      queryClient.invalidateQueries({ queryKey: ['workflows'] })
+      queryClient.invalidateQueries({ queryKey: ['workflow', workflowId] })
+      queryClient.invalidateQueries({ queryKey: ['workflow-executions', workflowId] })
+    },
+  })
+}
+
+export const useDeleteWorkflow = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (workflowId: string) => deleteWorkflowApi(workflowId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workflows'] })
+    },
   })
 }

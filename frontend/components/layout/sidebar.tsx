@@ -79,8 +79,10 @@ export function Sidebar() {
   
   const logout = useLogout()
 
-  // Warm-up and prefetch all primary workspace routes in idle background for instant 0ms switching
+  // Warm-up and prefetch all primary workspace routes in production only
+  // (in dev mode, eagerly prefetching 21 routes triggers 21 concurrent Webpack compiles)
   useEffect(() => {
+    if (process.env.NODE_ENV !== 'production') return
     const coreRoutes = [
       '/dashboard',
       '/calendar',
@@ -260,7 +262,7 @@ export function Sidebar() {
                     <Link
                       key={item.href}
                       href={item.href}
-                      prefetch={true}
+                      prefetch={process.env.NODE_ENV === 'production' ? undefined : false}
                       title={!isOpen ? item.label : undefined}
                       className={`group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
                         active

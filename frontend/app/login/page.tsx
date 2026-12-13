@@ -60,6 +60,7 @@ export default function LoginPage() {
   }
 
   const handleQuickLogin = (email: string, demoId: string) => {
+    if (loginMutation.isPending || loginMutation.isSuccess) return
     setSelectedDemo(demoId)
     setValue('email', email)
     setValue('password', 'Admin123!')

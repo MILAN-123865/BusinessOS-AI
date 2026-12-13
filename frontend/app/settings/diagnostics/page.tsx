@@ -85,9 +85,13 @@ export default function DiagnosticsPage() {
     },
   ])
 
-  const [diagnosticLogs, setDiagnosticLogs] = useState<string[]>([
-    `[${new Date().toLocaleTimeString()}] Diagnostics engine initialized in live telemetry mode.`,
-  ])
+  const [diagnosticLogs, setDiagnosticLogs] = useState<string[]>([])
+
+  useEffect(() => {
+    setDiagnosticLogs([
+      `[${new Date().toLocaleTimeString()}] Diagnostics engine initialized in live telemetry mode.`,
+    ])
+  }, [])
 
   const runAllDiagnostics = async () => {
     setIsRunningAll(true)

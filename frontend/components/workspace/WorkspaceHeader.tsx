@@ -1,19 +1,22 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
-import { 
-  Search, 
-  ChevronDown, 
-  LogOut, 
-  User, 
+import {
+  Search,
+  ChevronDown,
+  LogOut,
+  User,
   Settings,
   Building2,
-  Check
+  Check,
+  Network,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/authStore'
+import { useCurrentOrganization } from '@/hooks/useOrganizations'
+import { useOrganizationDepartments } from '@/hooks/useDepartments'
 import { NotificationCenter } from '@/components/ui/notification-center'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 
@@ -23,17 +26,24 @@ const BREADCRUMB_MAP: Record<string, { category: string; label: string }> = {
   '/tasks': { category: 'Workspace', label: 'Tasks & Kanban' },
   '/projects': { category: 'Workspace', label: 'Projects' },
   '/clients': { category: 'Workspace', label: 'Clients' },
+  '/inventory': { category: 'Workspace', label: 'Inventory & SKUs' },
+  '/finance': { category: 'Workspace', label: 'Finance & Invoices' },
   '/calendar': { category: 'Workspace', label: 'Calendar & Meetings' },
+  '/knowledge-base': { category: 'Workspace', label: 'Knowledge Base' },
   '/documents': { category: 'Workspace', label: 'Documents' },
   '/chat': { category: 'Workspace', label: 'Team Chat' },
   '/organization': { category: 'Enterprise', label: 'Organization' },
+  '/organization/org-chart': { category: 'Enterprise', label: 'Org Hierarchy' },
   '/employees': { category: 'Enterprise', label: 'Employees' },
   '/roles': { category: 'Enterprise', label: 'Roles & RBAC' },
   '/permissions': { category: 'Enterprise', label: 'Permissions' },
+  '/rbac-simulator': { category: 'Enterprise', label: 'RBAC Sandbox' },
   '/workflows': { category: 'Enterprise', label: 'Workflows' },
   '/analytics': { category: 'Insights', label: 'Analytics' },
   '/notifications': { category: 'Insights', label: 'Notifications' },
   '/settings': { category: 'System', label: 'Settings' },
+  '/settings/audit-logs': { category: 'System', label: 'Audit Logs' },
+  '/settings/diagnostics': { category: 'System', label: 'System Health' },
   '/profile': { category: 'Account', label: 'My Profile' },
 }
 
@@ -41,14 +51,29 @@ export function WorkspaceHeader() {
   const pathname = usePathname()
   const router = useRouter()
   const { user, clearAuth } = useAuthStore()
+  const [mounted, setMounted] = useState(false)
 
-  const [activeWorkspace, setActiveWorkspace] = useState('Northwind Traders Inc.')
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  const { data: currentOrg } = useCurrentOrganization()
+  const { data: departments = [] } = useOrganizationDepartments(currentOrg?.id || '')
+
+  const [selectedDeptId, setSelectedDeptId] = useState<string | null>(null)
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false)
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
 
+  const activeUser = mounted ? user : null
+  const orgName = (mounted && currentOrg?.name) || 'BusinessOS Workspace'
+  const selectedDept = departments.find((d) => d.id === selectedDeptId) || null
+  const headerBadgeLabel = selectedDept ? `${orgName} • ${selectedDept.name}` : orgName
+
   const currentRouteInfo = (pathname && BREADCRUMB_MAP[pathname]) || {
     category: 'Workspace',
-    label: pathname ? pathname.replace('/', '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Dashboard',
+    label: pathname
+      ? pathname.replace('/', '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      : 'Dashboard',
   }
 
   const handleOpenCommandPalette = () => {
@@ -65,18 +90,15 @@ export function WorkspaceHeader() {
   return (
     <header className="sticky top-0 z-30 h-16 w-full border-b border-[#E2E8F0] dark:border-[#202F54] bg-white/95 dark:bg-[#0E1733]/95 backdrop-blur-xl px-4 lg:px-6 shadow-2xs transition-colors">
       <div className="flex h-full items-center justify-between gap-4">
-        
-        {/* Left: Clean Workspace Selector & Current Page Title */}
+        {/* Left: Live Organization & Department Switcher + Current Page Title */}
         <div className="flex items-center gap-3 min-w-0">
-          
-          {/* Workspace Switcher Pill */}
           <div className="relative">
             <button
               onClick={() => setIsWorkspaceOpen(!isWorkspaceOpen)}
               className="flex items-center gap-2 rounded-xl bg-[#F0F7FF] dark:bg-sky-950/40 px-3 py-1.5 text-xs font-bold text-[#0284C7] dark:text-sky-400 hover:bg-[#E0F2FE] dark:hover:bg-sky-900/60 transition-colors border border-[#BAE6FD] dark:border-sky-800/50 cursor-pointer shadow-2xs"
             >
               <Building2 className="h-3.5 w-3.5 shrink-0 text-[#0284C7] dark:text-sky-400" />
-              <span className="truncate max-w-[140px] sm:max-w-[200px]">{activeWorkspace}</span>
+              <span className="truncate max-w-[140px] sm:max-w-[220px]">{headerBadgeLabel}</span>
               <ChevronDown className="h-3 w-3 text-[#0284C7] dark:text-sky-400 opacity-75" />
             </button>
 
@@ -88,29 +110,81 @@ export function WorkspaceHeader() {
                     initial={{ opacity: 0, y: 4, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.98 }}
-                    className="absolute left-0 top-10 z-50 w-64 rounded-2xl border border-[#BAE6FD] dark:border-[#202F54] bg-white dark:bg-[#131E3A] p-2 shadow-2xl text-xs backdrop-blur-xl"
+                    className="absolute left-0 top-10 z-50 w-72 rounded-2xl border border-[#BAE6FD] dark:border-[#202F54] bg-white dark:bg-[#131E3A] p-2 shadow-2xl text-xs backdrop-blur-xl space-y-1"
                   >
-                    <p className="px-2.5 py-1.5 text-[10px] font-bold text-[#64748B] dark:text-slate-400 uppercase tracking-wider">Switch Enterprise Workspace</p>
-                    {['Northwind Traders Inc.', 'Global Supply Chain Operations', 'European Sales Division'].map((ws) => {
-                      const isSelected = activeWorkspace === ws
-                      return (
-                        <button
-                          key={ws}
-                          onClick={() => {
-                            setActiveWorkspace(ws)
-                            setIsWorkspaceOpen(false)
-                          }}
-                          className={`w-full flex items-center justify-between rounded-xl px-2.5 py-2 text-xs transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#E0F2FE] dark:bg-sky-950/70 text-[#0284C7] dark:text-sky-300 font-bold'
-                              : 'text-[#475569] dark:text-slate-300 hover:bg-[#F0F7FF] dark:hover:bg-slate-800/80 hover:text-[#0284C7] dark:hover:text-sky-400'
-                          }`}
-                        >
-                          <span className="truncate">{ws}</span>
-                          {isSelected && <Check size={14} className="text-[#0284C7] dark:text-sky-400 shrink-0" />}
-                        </button>
-                      )
-                    })}
+                    <p className="px-2.5 py-1 text-[10px] font-bold text-[#64748B] dark:text-slate-400 uppercase tracking-wider">
+                      Active Organization Tenant
+                    </p>
+                    <button
+                      onClick={() => {
+                        setSelectedDeptId(null)
+                        setIsWorkspaceOpen(false)
+                      }}
+                      className={`w-full flex items-center justify-between rounded-xl px-2.5 py-2 text-xs transition-colors cursor-pointer ${
+                        !selectedDeptId
+                          ? 'bg-[#E0F2FE] dark:bg-sky-950/70 text-[#0284C7] dark:text-sky-300 font-bold'
+                          : 'text-[#475569] dark:text-slate-300 hover:bg-[#F0F7FF] dark:hover:bg-slate-800/80'
+                      }`}
+                    >
+                      <div className="min-w-0 text-left">
+                        <p className="truncate">{orgName}</p>
+                        {currentOrg?.country && (
+                          <p className="text-[10px] font-normal text-[#64748B] dark:text-slate-400">
+                            {currentOrg.city ? `${currentOrg.city}, ` : ''}
+                            {currentOrg.country}
+                          </p>
+                        )}
+                      </div>
+                      {!selectedDeptId && <Check size={14} className="text-[#0284C7] dark:text-sky-400 shrink-0" />}
+                    </button>
+
+                    {departments.length > 0 && (
+                      <>
+                        <p className="px-2.5 pt-2 pb-1 text-[10px] font-bold text-[#64748B] dark:text-slate-400 uppercase tracking-wider">
+                          Departments ({departments.length})
+                        </p>
+                        <div className="max-h-44 overflow-y-auto space-y-0.5">
+                          {departments.map((dept) => {
+                            const isSelected = selectedDeptId === dept.id
+                            return (
+                              <button
+                                key={dept.id}
+                                onClick={() => {
+                                  setSelectedDeptId(dept.id)
+                                  setIsWorkspaceOpen(false)
+                                }}
+                                className={`w-full flex items-center justify-between rounded-xl px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#E0F2FE] dark:bg-sky-950/70 text-[#0284C7] dark:text-sky-300 font-bold'
+                                    : 'text-[#475569] dark:text-slate-300 hover:bg-[#F0F7FF] dark:hover:bg-slate-800/80'
+                                }`}
+                              >
+                                <span className="truncate">{dept.name}</span>
+                                {isSelected && <Check size={13} className="text-[#0284C7] dark:text-sky-400 shrink-0" />}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </>
+                    )}
+
+                    <div className="border-t border-[#E2E8F0] dark:border-[#202F54] pt-1.5 mt-1 flex items-center justify-between px-1">
+                      <Link
+                        href="/organization"
+                        onClick={() => setIsWorkspaceOpen(false)}
+                        className="text-[11px] font-semibold text-[#0284C7] dark:text-sky-400 hover:underline px-1.5 py-1"
+                      >
+                        Manage Tenant
+                      </Link>
+                      <Link
+                        href="/organization/org-chart"
+                        onClick={() => setIsWorkspaceOpen(false)}
+                        className="flex items-center gap-1 text-[11px] font-semibold text-[#64748B] dark:text-slate-400 hover:text-[#0284C7] px-1.5 py-1"
+                      >
+                        <Network size={12} />
+                        <span>Org Chart</span>
+                      </Link>
+                    </div>
                   </motion.div>
                 </>
               )}
@@ -119,13 +193,12 @@ export function WorkspaceHeader() {
 
           <span className="text-[#CBD5E1] dark:text-slate-700 hidden sm:inline">/</span>
 
-          {/* Clean Page Breadcrumb */}
           <div className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-[#0F172A] dark:text-slate-100 truncate">
             <span>{currentRouteInfo.label}</span>
           </div>
         </div>
 
-        {/* Center: Clean Search Bar */}
+        {/* Center: Quick Command Palette Search */}
         <div className="flex items-center flex-1 max-w-md justify-center px-2">
           <button
             onClick={handleOpenCommandPalette}
@@ -144,21 +217,16 @@ export function WorkspaceHeader() {
 
         {/* Right: Theme Toggle, Notifications & User Profile */}
         <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-          
-          {/* Theme Switcher (Light / Dark) */}
           <ThemeToggle />
-
-          {/* Notifications Center */}
           <NotificationCenter />
 
-          {/* User Profile Avatar Dropdown */}
           <div className="relative">
             <button
               onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
               className="flex h-8.5 w-8.5 items-center justify-center rounded-xl bg-[#0284C7] text-white font-bold text-xs shadow-sm hover:ring-2 hover:ring-[#0284C7]/40 transition-all cursor-pointer"
               title="User Account"
             >
-              {user?.first_name ? user.first_name[0] : 'M'}
+              {activeUser?.first_name ? activeUser.first_name[0] : 'M'}
             </button>
 
             <AnimatePresence>
@@ -173,10 +241,10 @@ export function WorkspaceHeader() {
                   >
                     <div className="px-2.5 py-2 border-b border-[#E2E8F0] dark:border-[#202F54] mb-1">
                       <p className="font-bold text-[#0F172A] dark:text-slate-100 truncate">
-                        {user ? `${user.first_name} ${user.last_name}` : 'Milan Rathod'}
+                        {activeUser ? `${activeUser.first_name} ${activeUser.last_name}` : 'Milan Rathod'}
                       </p>
                       <p className="text-[10px] text-[#64748B] dark:text-slate-400 truncate">
-                        {user?.email || 'admin@example.com'}
+                        {activeUser?.email || 'admin@example.com'}
                       </p>
                     </div>
 
@@ -212,9 +280,7 @@ export function WorkspaceHeader() {
               )}
             </AnimatePresence>
           </div>
-
         </div>
-
       </div>
     </header>
   )

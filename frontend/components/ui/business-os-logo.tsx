@@ -47,10 +47,9 @@ export function BusinessOSLogo({
   const heightVal = typeof size === 'number' ? size : (heightMap[size]?.h || 32)
   const iconHeight = typeof size === 'number' ? size : (heightMap[size]?.iconH || 32)
 
-  // Ratio calculations:
-  // Logo image full is approx 5:1 ratio (width:height)
-  // Icon is 1:1 ratio
-  const fullWidth = Math.round(heightVal * 4.6)
+  // Ratio calculations from natural PNG sizes:
+  // logo-light/dark: 406x80 (5.075:1), logo-icon: 240x240 (1:1)
+  const fullWidth = Math.round(heightVal * (406 / 80))
   const iconWidth = iconHeight
 
   if (!showWordmark) {
@@ -61,8 +60,7 @@ export function BusinessOSLogo({
           alt="BusinessOS AI Icon"
           width={iconWidth}
           height={iconHeight}
-          style={{ width: 'auto', height: `${iconHeight}px` }}
-          className="object-contain transition-transform duration-200 hover:scale-105"
+          className="object-contain shrink-0 transition-transform duration-200 hover:scale-105"
           priority
         />
       </div>
@@ -79,8 +77,7 @@ export function BusinessOSLogo({
           alt="BusinessOS AI Logo"
           width={fullWidth}
           height={heightVal}
-          style={{ width: 'auto', height: `${heightVal}px` }}
-          className="object-contain transition-opacity duration-200"
+          className="object-contain shrink-0 transition-opacity duration-200"
           priority
         />
       </div>

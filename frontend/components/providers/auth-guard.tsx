@@ -1,18 +1,28 @@
 'use client'
 
 import { usePathname, useRouter } from 'next/navigation'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuthStore } from '@/store/authStore'
 
 const PUBLIC_PATHS = ['/', '/landing', '/login', '/register', '/signup', '/forgot-password', '/reset-password']
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, accessToken } = useAuthStore()
+  const [hydrated, setHydrated] = useState(false)
   const router = useRouter()
   const pathname = usePathname()
 
   useEffect(() => {
-    if (typeof window === 'undefined') return
+    if (useAuthStore.persist.hasHydrated()) {
+      setHydrated(true)
+      return
+    }
+    const unsub = useAuthStore.persist.onFinishHydration(() => setHydrated(true))
+    return unsub
+  }, [])
+
+  useEffect(() => {
+    if (!hydrated || typeof window === 'undefined') return
 
     const isPublicPath = pathname ? PUBLIC_PATHS.includes(pathname) : false
 
@@ -25,7 +35,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         router.replace('/dashboard')
       }
     }
-  }, [isAuthenticated, accessToken, pathname, router])
+  }, [hydrated, isAuthenticated, accessToken, pathname, router])
 
   return <>{children}</>
 }

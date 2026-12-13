@@ -25,3 +25,12 @@ export const getWorkflowExecutionsApi = async (workflowId: string): Promise<Work
   const response = await api.get<{ success: boolean; data: WorkflowExecution[] }>(`/workflows/${workflowId}/executions`)
   return response.data.data
 }
+
+export const runWorkflowApi = async (workflowId: string): Promise<WorkflowExecution> => {
+  const response = await api.post<{ success: boolean; data: WorkflowExecution }>(`/workflows/${workflowId}/run`)
+  return response.data.data
+}
+
+export const deleteWorkflowApi = async (workflowId: string): Promise<void> => {
+  await api.delete(`/workflows/${workflowId}`)
+}

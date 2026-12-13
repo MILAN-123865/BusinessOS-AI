@@ -1,7 +1,8 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { formatDistanceToNow } from 'date-fns'
 import {
   Bell,
   X,
@@ -10,108 +11,79 @@ import {
   Info,
   MessageSquare,
   Sparkles,
-  DollarSign,
-  Package,
   ShieldAlert,
-  GitMerge,
-  Trash2,
   ExternalLink,
 } from 'lucide-react'
 import Link from 'next/link'
-
-interface NotificationItem {
-  id: string
-  title: string
-  message: string
-  type: 'order' | 'inventory' | 'security' | 'task' | 'ai'
-  timestamp: string
-  read: boolean
-  link?: string
-}
-
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'notif-1',
-    title: 'High-Value Order Received',
-    message: 'Order #10248 from Alfreds Futterkiste placed ($1,440.00). AI stock validation passed.',
-    type: 'order',
-    timestamp: '5 mins ago',
-    read: false,
-    link: '/finance',
-  },
-  {
-    id: 'notif-2',
-    title: '⚠️ Low-Stock Inventory Warning',
-    message: 'SKU NW-PROD-017 (Alice Mutton) is at 12 units. AI reorder draft prepared.',
-    type: 'inventory',
-    timestamp: '25 mins ago',
-    read: false,
-    link: '/workflows',
-  },
-  {
-    id: 'notif-3',
-    title: 'Autonomous Task Created',
-    message: 'Task "Follow up with European distribution partners" created by BusinessOS AI Copilot.',
-    type: 'ai',
-    timestamp: '1 hour ago',
-    read: false,
-    link: '/tasks',
-  },
-  {
-    id: 'notif-4',
-    title: 'RBAC Policy Simulation Audit',
-    message: 'Simulated persona "Sales Executive" evaluated against roles.manage (403 Blocked).',
-    type: 'security',
-    timestamp: '2 hours ago',
-    read: true,
-    link: '/rbac-simulator',
-  },
-]
+import {
+  useNotifications,
+  useMarkNotificationRead,
+  useMarkAllNotificationsRead,
+  useDeleteNotification,
+} from '@/hooks/useNotifications'
+import { useAuthStore } from '@/store/authStore'
+import { Notification } from '@/types/notification'
 
 export function NotificationCenter() {
   const [isOpen, setIsOpen] = useState(false)
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS)
+  const [mounted, setMounted] = useState(false)
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
 
-  const unreadCount = notifications.filter((n) => !n.read).length
+  useEffect(() => {
+    setMounted(true)
+  }, [])
 
-  const handleMarkAsRead = (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    )
+  const { data } = useNotifications({ limit: 15 })
+  const markAsRead = useMarkNotificationRead()
+  const markAllAsRead = useMarkAllNotificationsRead()
+  const deleteNotification = useDeleteNotification()
+
+  const notifications: Notification[] = mounted && isAuthenticated ? (data?.notifications || []) : []
+  const unreadCount = mounted && isAuthenticated ? (data?.unread_count ?? notifications.filter((n) => !n.is_read).length) : 0
+
+  const handleMarkAsRead = (item: Notification) => {
+    if (!item.is_read) {
+      markAsRead.mutate(item.id)
+    }
   }
 
   const handleMarkAllAsRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+    markAllAsRead.mutate()
   }
 
   const handleDelete = (id: string) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== id))
+    deleteNotification.mutate(id)
   }
 
-  const getIcon = (type: NotificationItem['type']) => {
+  const getIcon = (type: string) => {
     switch (type) {
-      case 'order':
+      case 'Task Completed':
+      case 'Leave Approved':
         return (
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400">
-            <DollarSign size={15} />
+            <CheckCircle2 size={15} />
           </div>
         )
-      case 'inventory':
-        return (
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400">
-            <Package size={15} />
-          </div>
-        )
-      case 'security':
+      case 'Security Alerts':
+      case 'Leave Rejected':
         return (
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400">
             <ShieldAlert size={15} />
           </div>
         )
-      case 'ai':
+      case 'Comment Added':
+      case 'Task Assigned':
+      case 'Document Shared':
         return (
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400">
-            <Sparkles size={15} />
+            <MessageSquare size={15} />
+          </div>
+        )
+      case 'System Alerts':
+      case 'Broadcast':
+        return (
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400">
+            <AlertCircle size={15} />
           </div>
         )
       default:
@@ -120,6 +92,14 @@ export function NotificationCenter() {
             <Info size={15} />
           </div>
         )
+    }
+  }
+
+  const formatTime = (iso: string) => {
+    try {
+      return formatDistanceToNow(new Date(iso), { addSuffix: true })
+    } catch {
+      return 'Recently'
     }
   }
 
@@ -135,7 +115,7 @@ export function NotificationCenter() {
         <Bell size={16} />
         {unreadCount > 0 && (
           <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white shadow-xs animate-pulse">
-            {unreadCount}
+            {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
       </motion.button>
@@ -157,6 +137,7 @@ export function NotificationCenter() {
               {/* Header */}
               <div className="flex items-center justify-between border-b border-sky-100 dark:border-sky-950 px-4 py-3 bg-sky-50/50 dark:bg-[#070D1E]">
                 <div className="flex items-center gap-2">
+                  <Sparkles size={13} className="text-sky-600 dark:text-sky-400" />
                   <h3 className="text-xs font-bold text-slate-900 dark:text-white">Live Workspace Alerts</h3>
                   {unreadCount > 0 && (
                     <span className="rounded-full bg-sky-600 px-2 py-0.2 text-[9px] font-bold text-white">
@@ -184,9 +165,9 @@ export function NotificationCenter() {
                   notifications.map((item) => (
                     <div
                       key={item.id}
-                      onClick={() => handleMarkAsRead(item.id)}
-                      className={`group flex items-start justify-between gap-3 p-3 rounded-xl transition-all ${
-                        !item.read
+                      onClick={() => handleMarkAsRead(item)}
+                      className={`group flex items-start justify-between gap-3 p-3 rounded-xl transition-all cursor-pointer ${
+                        !item.is_read
                           ? 'bg-sky-50/60 dark:bg-sky-950/40 hover:bg-sky-50 dark:hover:bg-sky-950/60'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                       }`}
@@ -198,7 +179,7 @@ export function NotificationCenter() {
                             <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                               {item.title}
                             </h4>
-                            {!item.read && (
+                            {!item.is_read && (
                               <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" />
                             )}
                           </div>
@@ -206,17 +187,15 @@ export function NotificationCenter() {
                             {item.message}
                           </p>
                           <div className="flex items-center justify-between mt-2 text-[10px]">
-                            <span className="text-slate-400">{item.timestamp}</span>
-                            {item.link && (
-                              <Link
-                                href={item.link}
-                                onClick={() => setIsOpen(false)}
-                                className="font-semibold text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1"
-                              >
-                                <span>Inspect</span>
-                                <ExternalLink size={9} />
-                              </Link>
-                            )}
+                            <span className="text-slate-400">{formatTime(item.created_at)}</span>
+                            <Link
+                              href={item.link_url || '/notifications'}
+                              onClick={() => setIsOpen(false)}
+                              className="font-semibold text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1"
+                            >
+                              <span>Inspect</span>
+                              <ExternalLink size={9} />
+                            </Link>
                           </div>
                         </div>
                       </div>
@@ -226,7 +205,7 @@ export function NotificationCenter() {
                           e.stopPropagation()
                           handleDelete(item.id)
                         }}
-                        className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-500 transition-opacity"
+                        className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-500 transition-opacity cursor-pointer"
                         title="Dismiss"
                       >
                         <X size={12} />
@@ -237,13 +216,20 @@ export function NotificationCenter() {
               </div>
 
               {/* Footer */}
-              <div className="border-t border-sky-100 dark:border-sky-950 bg-slate-50 dark:bg-[#070D1E] p-2 text-center">
+              <div className="flex items-center justify-between border-t border-sky-100 dark:border-sky-950 bg-slate-50 dark:bg-[#070D1E] px-4 py-2 text-[11px] font-semibold">
+                <Link
+                  href="/notifications"
+                  onClick={() => setIsOpen(false)}
+                  className="text-sky-600 dark:text-sky-400 hover:underline"
+                >
+                  Open Inbox →
+                </Link>
                 <Link
                   href="/settings/audit-logs"
                   onClick={() => setIsOpen(false)}
-                  className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 transition-colors"
+                  className="text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 transition-colors"
                 >
-                  View Full Compliance Audit Ledger →
+                  Audit Ledger
                 </Link>
               </div>
             </motion.div>
