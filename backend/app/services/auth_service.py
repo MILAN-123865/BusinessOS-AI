@@ -15,11 +15,13 @@ from app.core.security import (
     get_password_hash,
     create_access_token,
     create_refresh_token,
+    decode_token,
     decode_refresh_token,
     create_password_reset_token,
     decode_password_reset_token,
     InvalidTokenError,
 )
+from app.services.cache_service import cache_store
 from app.services.user_service import UserService
 
 logger = logging.getLogger(__name__)
@@ -39,11 +41,32 @@ class AuthService:
     def __init__(self, user_service: UserService):
         self.user_service = user_service
 
-    async def login(self, email: str, password: str):
+    async def login(self, email: str, password: str, client_ip: str = "unknown"):
+        clean_email = email.lower().strip()
+        rl_key = f"login:{client_ip}:{clean_email}"
+        allowed, retry_after = await cache_store.check_rate_limit(
+            rl_key,
+            settings.RATE_LIMIT_LOGIN_ATTEMPTS,
+            settings.RATE_LIMIT_LOGIN_WINDOW_SECONDS,
+            increment=False,
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts. Please try again later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
         # Load user with roles & permissions
         user = await self.user_service.user_repo.get_with_auth_context(email)
 
         if user is None:
+            await cache_store.check_rate_limit(
+                rl_key,
+                settings.RATE_LIMIT_LOGIN_ATTEMPTS,
+                settings.RATE_LIMIT_LOGIN_WINDOW_SECONDS,
+                increment=True,
+            )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password."
@@ -56,10 +79,18 @@ class AuthService:
             )
 
         if not verify_password(password, user.hashed_password):
+            await cache_store.check_rate_limit(
+                rl_key,
+                settings.RATE_LIMIT_LOGIN_ATTEMPTS,
+                settings.RATE_LIMIT_LOGIN_WINDOW_SECONDS,
+                increment=True,
+            )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password."
             )
+
+        await cache_store.reset_rate_limit(rl_key)
 
         user.last_login_at = datetime.now(timezone.utc)
         self.user_service.user_repo.db.add(user)
@@ -136,16 +167,21 @@ class AuthService:
             slug = f"org-{uuid.uuid4().hex[:8]}"
 
         org_res = await db.execute(select(Organization).where(Organization.slug == slug))
-        org = org_res.scalar_one_or_none()
-        if not org:
-            org = Organization(
-                name=clean_org_name,
-                slug=slug,
-                description=f"Enterprise tenant for {clean_org_name}",
-                is_active=True
+        existing_org = org_res.scalar_one_or_none()
+        if existing_org is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An organization with this name already exists. Request an invite from its administrator or choose a different workspace name.",
             )
-            db.add(org)
-            await db.flush()
+
+        org = Organization(
+            name=clean_org_name,
+            slug=slug,
+            description=f"Enterprise tenant for {clean_org_name}",
+            is_active=True,
+        )
+        db.add(org)
+        await db.flush()
 
         # 2. Default Department
         dept_code = f"EXEC-{uuid.uuid4().hex[:6].upper()}"
@@ -211,10 +247,16 @@ class AuthService:
         try:
             payload = decode_refresh_token(token)
             email = payload.get("sub")
-            if email is None:
+            jti = payload.get("jti")
+            if email is None or payload.get("type") != "refresh":
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Invalid token payload."
+                )
+            if await cache_store.is_token_revoked(jti):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Refresh token has been revoked."
                 )
         except InvalidTokenError:
             raise HTTPException(
@@ -229,9 +271,16 @@ class AuthService:
                 detail="User not found or inactive."
             )
 
+        if jti:
+            exp = payload.get("exp")
+            ttl = int(exp - datetime.now(timezone.utc).timestamp()) if isinstance(exp, (int, float)) else 604800
+            await cache_store.revoke_token(jti, ttl_seconds=max(ttl, 60))
+
         access_token = create_access_token(subject=user.email)
+        rotated_refresh = create_refresh_token(subject=user.email)
         return {
             "access_token": access_token,
+            "refresh_token": rotated_refresh,
             "token_type": "Bearer"
         }
 
@@ -287,8 +336,9 @@ class AuthService:
         try:
             payload = decode_password_reset_token(token)
             email = payload.get("sub")
-            if not email:
-                raise InvalidTokenError("Missing token subject.")
+            reset_jti = payload.get("jti")
+            if not email or await cache_store.is_token_revoked(reset_jti):
+                raise InvalidTokenError("Missing token subject or already redeemed.")
         except InvalidTokenError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -307,7 +357,31 @@ class AuthService:
         db.add(user)
         await db.commit()
 
+        if reset_jti:
+            await cache_store.revoke_token(reset_jti, ttl_seconds=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES * 60)
+
         return {
             "success": True,
             "message": "Your password has been reset successfully. You can now sign in.",
         }
+
+    async def logout(self, access_token: Optional[str], refresh_token: Optional[str] = None) -> dict:
+        """Revoke active access and optional refresh tokens so they cannot be replayed."""
+        now_ts = datetime.now(timezone.utc).timestamp()
+        if access_token:
+            try:
+                payload = decode_token(access_token)
+                exp = payload.get("exp")
+                ttl = int(exp - now_ts) if isinstance(exp, (int, float)) else 3600
+                await cache_store.revoke_token(payload.get("jti", ""), ttl_seconds=max(ttl, 60))
+            except InvalidTokenError:
+                pass
+        if refresh_token:
+            try:
+                payload = decode_refresh_token(refresh_token)
+                exp = payload.get("exp")
+                ttl = int(exp - now_ts) if isinstance(exp, (int, float)) else 604800
+                await cache_store.revoke_token(payload.get("jti", ""), ttl_seconds=max(ttl, 60))
+            except InvalidTokenError:
+                pass
+        return {"success": True, "message": "Signed out and session tokens revoked."}

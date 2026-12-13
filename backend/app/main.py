@@ -60,16 +60,17 @@ async def lifespan(app: FastAPI):
         await conn.run_sync(Base.metadata.create_all)
         
     async with AsyncSessionFactory() as session:
-        user = (await session.execute(select(User).limit(1))).scalar_one_or_none()
-        if not user:
-            logger.info("Database empty, running seeder...")
-            try:
-                import sys
-                backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-                subprocess.run([sys.executable, "seed.py"], cwd=backend_dir, check=True)
-                logger.info("Database seeded successfully.")
-            except Exception as e:
-                logger.error(f"Failed to seed database: {e}")
+        if not settings.is_production:
+            user = (await session.execute(select(User).limit(1))).scalar_one_or_none()
+            if not user:
+                logger.info("Database empty, running local seeder...")
+                try:
+                    import sys
+                    backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                    subprocess.run([sys.executable, "seed.py"], cwd=backend_dir, check=True)
+                    logger.info("Database seeded successfully.")
+                except Exception as e:
+                    logger.error(f"Failed to seed database: {e}")
 
     yield
 
@@ -84,35 +85,31 @@ app = FastAPI(
     title=settings.APP_NAME,
     description="Production-grade AI-powered Enterprise Business Operating System.",
     version="1.0.0",
-    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    openapi_url=None if settings.is_production else f"{settings.API_V1_PREFIX}/openapi.json",
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
     lifespan=lifespan
 )
 
-@app.get("/test-cors")
-def get_cors():
-    from app.config.settings import settings
-    return {"cors": settings.CORS_ALLOWED_ORIGINS}
-
+if not settings.is_production:
+    @app.get("/test-cors")
+    def get_cors():
+        return {"cors": settings.CORS_ALLOWED_ORIGINS}
 
 
 # ==============================================================================
 # GLOBAL MIDDLEWARE CONFIGURATIONS
 # ==============================================================================
-# 1. Early HTTP Request Identity Telemetry Interceptor
+# 1. Early HTTP Request Identity Telemetry & Security Interceptor
 app.add_middleware(EnterpriseAuthContextMiddleware)
 
 # 2. Standard Cross-Origin Resource Sharing Rules
-# NOTE: settings.py exposes CORS_ALLOWED_ORIGINS / CORS_ALLOW_CREDENTIALS —
-# the previous `BACKEND_CORS_ORIGINS` attribute does not exist and raised
-# AttributeError at import time.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ALLOWED_ORIGINS,
     allow_credentials=settings.CORS_ALLOW_CREDENTIALS,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With", "Accept", "Origin"],
 )
 
 
@@ -282,22 +279,46 @@ app.include_router(
 )
 
 import time
+from sqlalchemy import text
+from app.config.database import AsyncSessionFactory
+from app.services.cache_service import cache_store
+
 START_TIME = time.time()
 
+
 @app.get("/health", tags=["System"], status_code=status.HTTP_200_OK)
-async def health_check() -> dict:
-    """Liveness check probe indicating top-level service operational capacity."""
+async def health_check() -> JSONResponse:
+    """Liveness & readiness probe verifying live DB and cache connectivity."""
     uptime_seconds = int(time.time() - START_TIME)
-    
-    return {
-        "success": True,
-        "message": "BusinessOS AI Core Router is fully operational.",
-        "data": {
-            "status": "HEALTHY",
-            "database": "connected",
-            "ai": "connected",
-            "cache": "connected",
-            "uptime": uptime_seconds
+    db_status = "disconnected"
+    try:
+        async with AsyncSessionFactory() as session:
+            await session.execute(text("SELECT 1"))
+        db_status = "connected"
+    except Exception as exc:
+        logger.error(f"Healthcheck database probe failed: {exc}")
+
+    cache_status = await cache_store.ping()
+    ai_status = "configured" if any([
+        settings.OPENAI_API_KEY,
+        settings.GEMINI_API_KEY,
+        settings.GROQ_API_KEY,
+        settings.ANTHROPIC_API_KEY,
+    ]) else "local-fallback"
+
+    healthy = db_status == "connected"
+    return JSONResponse(
+        status_code=status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "success": healthy,
+            "message": "BusinessOS AI Core Router is fully operational." if healthy else "Database connectivity check failed.",
+            "data": {
+                "status": "HEALTHY" if healthy else "DEGRADED",
+                "database": db_status,
+                "ai": ai_status,
+                "cache": cache_status,
+                "uptime": uptime_seconds,
+            },
+            "errors": None if healthy else {"database": "unreachable"},
         },
-        "errors": None
-    }
+    )

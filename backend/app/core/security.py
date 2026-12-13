@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -63,6 +64,7 @@ def create_access_token(
         "sub": subject,
         "exp": expire,
         "iat": datetime.now(timezone.utc),
+        "jti": uuid.uuid4().hex,
         "type": "access",
     }
 
@@ -88,6 +90,7 @@ def create_refresh_token(
         "sub": subject,
         "exp": expire,
         "iat": datetime.now(timezone.utc),
+        "jti": uuid.uuid4().hex,
         "type": "refresh",
     }
 
@@ -140,6 +143,7 @@ def create_password_reset_token(subject: str) -> str:
         "sub": subject,
         "exp": expire,
         "iat": datetime.now(timezone.utc),
+        "jti": uuid.uuid4().hex,
         "type": "password_reset",
     }
     return _encode_token(payload, settings.JWT_SECRET_KEY)

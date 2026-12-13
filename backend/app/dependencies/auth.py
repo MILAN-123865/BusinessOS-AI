@@ -8,6 +8,7 @@ from app.config.settings import settings
 from app.core.security import decode_token, InvalidTokenError
 from app.schemas.auth import TokenPayload
 from app.models.user import User
+from app.services.cache_service import cache_store
 from app.services.user_service import UserService
 from app.dependencies.services import get_user_service
 
@@ -34,6 +35,10 @@ async def get_current_user(
 
     try:
         payload = decode_token(token)
+        if payload.get("type") != "access":
+            raise credentials_exception
+        if await cache_store.is_token_revoked(payload.get("jti")):
+            raise credentials_exception
         token_data = TokenPayload(**payload)
         if token_data.sub is None:
             raise credentials_exception

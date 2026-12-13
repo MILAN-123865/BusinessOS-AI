@@ -1,10 +1,13 @@
 .git
 .gitignore
 .env
-.env.local
+.env.*
 .venv*
 __pycache__
 *.pyc
+*.db*
+backend/businessos.db*
+backend/uploads/
 node_modules
 .next
 dist
@@ -12,4 +15,6 @@ build
 .coverage
 htmlcov
 .pytest_cache
+frontend/test-results/
+frontend/playwright-report/
 *.log

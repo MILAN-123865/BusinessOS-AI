@@ -72,3 +72,7 @@ export const resetPasswordApi = async (
   )
   return response.data
 }
+
+export const logoutApi = async (refreshToken?: string | null): Promise<void> => {
+  await api.post('/auth/logout', { refresh_token: refreshToken ?? null })
+}

@@ -71,37 +71,67 @@ async def tool_get_organization_overview(db: AsyncSession) -> Dict[str, Any]:
     }
 
 
+_SQL_FORBIDDEN_KEYWORDS_RE = re.compile(
+    r"\b(insert|update|delete|drop|alter|truncate|create|replace|attach|detach|pragma|explain|grant|revoke|vacuum|reindex|load_extension)\b",
+    re.IGNORECASE,
+)
+_SQL_RESTRICTED_TABLES_RE = re.compile(
+    r"\b(users|roles|permissions|user_roles|role_permissions|audit_logs|system_settings|sqlite_master|sqlite_schema)\b",
+    re.IGNORECASE,
+)
+
+
 async def tool_execute_readonly_sql(db: AsyncSession, query: str) -> Dict[str, Any]:
     """
-    Safely execute a read-only SQL query (SELECT / WITH / PRAGMA) against the live database.
-    Rejects any mutation queries (DROP, DELETE, UPDATE, INSERT, ALTER, etc.).
+    Safely execute a read-only SQL query (SELECT / WITH) against non-sensitive tables.
+    Rejects mutations, stacked statements, comments, and auth/security table inspection.
     """
-    clean_q = query.strip().rstrip(";")
-    lower_q = clean_q.lower()
-    
-    # Strip leading comments if any
-    lower_q = re.sub(r"^/\*.*?\*/", "", lower_q, flags=re.DOTALL).strip()
-    lower_q = re.sub(r"^--.*?\n", "", lower_q).strip()
-
-    # Disallow destructive/mutating keywords
-    forbidden = ["insert ", "update ", "delete ", "drop ", "alter ", "truncate ", "create ", "replace ", "attach ", "detach ", "grant ", "revoke "]
-    for bad in forbidden:
-        if bad in lower_q or lower_q.startswith(bad.strip()):
-            return {
-                "success": False,
-                "error": f"Security violation: Query contains mutating statement '{bad.strip().upper()}'. Only read-only queries are permitted.",
-                "columns": [],
-                "rows": [],
-                "row_count": 0
-            }
-
-    if not (lower_q.startswith("select") or lower_q.startswith("with") or lower_q.startswith("pragma") or lower_q.startswith("explain")):
+    clean_q = query.strip().rstrip(";").strip()
+    if not clean_q:
         return {
             "success": False,
-            "error": "Only read-only SELECT, WITH, PRAGMA, or EXPLAIN queries are permitted.",
+            "error": "Query cannot be empty.",
             "columns": [],
             "rows": [],
-            "row_count": 0
+            "row_count": 0,
+        }
+
+    # Reject inline/block comments and stacked statements to prevent bypasses
+    if ";" in clean_q or "--" in clean_q or "/*" in clean_q or "*/" in clean_q:
+        return {
+            "success": False,
+            "error": "Security violation: Stacked statements and SQL comments are not permitted.",
+            "columns": [],
+            "rows": [],
+            "row_count": 0,
+        }
+
+    if match := _SQL_FORBIDDEN_KEYWORDS_RE.search(clean_q):
+        return {
+            "success": False,
+            "error": f"Security violation: Query contains restricted keyword '{match.group(1).upper()}'. Only read-only SELECT queries are permitted.",
+            "columns": [],
+            "rows": [],
+            "row_count": 0,
+        }
+
+    if table_match := _SQL_RESTRICTED_TABLES_RE.search(clean_q):
+        return {
+            "success": False,
+            "error": f"Security violation: Direct SQL access to protected table '{table_match.group(1)}' is restricted.",
+            "columns": [],
+            "rows": [],
+            "row_count": 0,
+        }
+
+    lower_q = clean_q.lower()
+    if not (re.match(r"^(select|with)\b", lower_q)):
+        return {
+            "success": False,
+            "error": "Only read-only SELECT or WITH queries are permitted.",
+            "columns": [],
+            "rows": [],
+            "row_count": 0,
         }
 
     try:
@@ -129,10 +159,10 @@ async def tool_execute_readonly_sql(db: AsyncSession, query: str) -> Dict[str, A
             "row_count": len(rows),
             "is_truncated": len(raw_rows) == 50
         }
-    except Exception as e:
+    except Exception:
         return {
             "success": False,
-            "error": str(e),
+            "error": "Query failed execution checks. Verify table and column names and try again.",
             "query": clean_q,
             "columns": [],
             "rows": [],

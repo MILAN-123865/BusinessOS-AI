@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
-import { loginApi, getMeApi } from '../api/auth'
+import { loginApi, getMeApi, logoutApi } from '../api/auth'
 import { useAuthStore } from '../store/authStore'
 
 export function useLogin() {
@@ -36,6 +36,10 @@ export function useLogout() {
   const queryClient = useQueryClient()
 
   return () => {
+    const refreshToken = useAuthStore.getState().refreshToken
+    void logoutApi(refreshToken).catch(() => {
+      // Ignore transient network errors while clearing client session
+    })
     clearAuth()
     queryClient.clear()
     router.replace('/login')

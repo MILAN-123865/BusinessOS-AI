@@ -62,11 +62,11 @@ def _build_engine() -> AsyncEngine:
         (QueuePool-based) async pool, sized from settings, which is
         appropriate for long-running API server processes.
     """
+    db_url = str(settings.sqlalchemy_database_url)
+    is_sqlite = db_url.startswith("sqlite")
+
     engine_kwargs: dict = {
-        "url": str(settings.sqlalchemy_database_url),
-        # Recycle connections before typical firewall/DB idle-timeout
-        # windows close them silently underneath us.
-        "pool_recycle": 1800,
+        "url": db_url,
         # Verifies a connection is alive before handing it out, preventing
         # "server closed the connection unexpectedly" errors under load.
         "pool_pre_ping": True,
@@ -77,9 +77,14 @@ def _build_engine() -> AsyncEngine:
         "future": True,
     }
 
+    if is_sqlite:
+        engine_kwargs["connect_args"] = {"timeout": 30}
+    else:
+        engine_kwargs["pool_recycle"] = 1800
+
     if settings.ENVIRONMENT == "test":
         engine_kwargs["poolclass"] = NullPool
-    else:
+    elif not is_sqlite:
         engine_kwargs["pool_size"] = settings.DATABASE_POOL_SIZE
         engine_kwargs["max_overflow"] = settings.DATABASE_MAX_OVERFLOW
 
@@ -147,8 +152,14 @@ async def init_database() -> None:
     unreachable, rather than surfacing that failure later as a confusing
     500 error on the first incoming request.
     """
+    is_sqlite = str(settings.sqlalchemy_database_url).startswith("sqlite")
     async with engine.connect() as connection:
         await connection.execute(text("SELECT 1"))
+        if is_sqlite:
+            await connection.execute(text("PRAGMA journal_mode=WAL"))
+            await connection.execute(text("PRAGMA synchronous=NORMAL"))
+            await connection.execute(text("PRAGMA foreign_keys=ON"))
+            await connection.commit()
     logger.info("Database connection established successfully.")
 
 
