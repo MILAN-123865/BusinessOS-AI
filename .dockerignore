@@ -8,6 +8,7 @@ __pycache__
 *.db*
 backend/businessos.db*
 backend/uploads/
+backend/backups/
 node_modules
 .next
 dist

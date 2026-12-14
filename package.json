@@ -13,6 +13,8 @@
     "lint": "cd frontend && npm run lint",
     "test": "npm run test:backend",
     "test:backend": "node scripts/dev.js --test-backend",
-    "test:e2e": "cd frontend && npm run test:e2e"
+    "test:e2e": "cd frontend && npm run test:e2e",
+    "db:backup": "cd backend && .\\.venv_fresh\\Scripts\\python.exe scripts/db_backup.py backup --keep 7",
+    "db:restore": "cd backend && .\\.venv_fresh\\Scripts\\python.exe scripts/db_backup.py restore"
   }
 }

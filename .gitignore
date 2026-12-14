@@ -87,3 +87,5 @@ logs/
 *.tsbuildinfo
 backend/uploads/documents/*
 !backend/uploads/documents/.gitkeep
+backend/backups/*
+!backend/backups/.gitkeep

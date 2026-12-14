@@ -91,7 +91,32 @@ services:
         condition: service_healthy
     restart: always
 
+  db-backup:
+    image: postgres:15-alpine
+    container_name: businessos_db_backup_prod
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-businessos_secure_password}
+      POSTGRES_DB: ${POSTGRES_DB:-businessos}
+    volumes:
+      - db_backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          STAMP=$$(date -u +%Y%m%d_%H%M%S);
+          pg_dump --format=custom --no-owner -h "$$POSTGRES_HOST" -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f "/backups/businessos_backup_$$STAMP.dump" &&
+          ls -1t /backups/businessos_backup_*.dump 2>/dev/null | tail -n +8 | xargs -r rm -f;
+          sleep 86400;
+        done
+    restart: always
+
 volumes:
   postgres_prod_data:
   redis_prod_data:
   backend_prod_uploads:
+  db_backups:

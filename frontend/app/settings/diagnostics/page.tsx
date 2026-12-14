@@ -34,9 +34,22 @@ interface DiagnosticCheck {
   timestamp: string | null
 }
 
+interface MetricsSummary {
+  uptimeSeconds: number
+  requestsTotal: number
+  requestsInFlight: number
+  errors4xx: number
+  errors5xx: number
+  avgLatencyMs: number
+  maxLatencyMs: number
+  database: string
+  cache: string
+}
+
 export default function DiagnosticsPage() {
   const [isRunningAll, setIsRunningAll] = useState(false)
   const [lastRunAt, setLastRunAt] = useState<string | null>(null)
+  const [serverMetrics, setServerMetrics] = useState<MetricsSummary | null>(null)
   const [checks, setChecks] = useState<DiagnosticCheck[]>([
     {
       id: 'db_ping',
@@ -283,6 +296,16 @@ export default function DiagnosticsPage() {
     }
 
     newLogs.push(`[${new Date().toLocaleTimeString()}] Live diagnostic benchmark finished.`)
+
+    try {
+      const metricsRes = await api.get<{ success: boolean; data: MetricsSummary }>('/metrics/summary')
+      if (metricsRes.data?.data) {
+        setServerMetrics(metricsRes.data.data)
+      }
+    } catch {
+      // Unauthenticated or transient offline state leaves serverMetrics untouched
+    }
+
     setDiagnosticLogs(newLogs)
     setLastRunAt(new Date().toLocaleTimeString())
     setIsRunningAll(false)
@@ -425,6 +448,34 @@ export default function DiagnosticsPage() {
             <p className="text-[10px] text-slate-400 mt-1">Automated background ping</p>
           </div>
         </div>
+
+        {/* Live Server Telemetry Banner */}
+        {serverMetrics && (
+          <div className="rounded-2xl border border-sky-100 dark:border-sky-900/60 bg-white dark:bg-[#0B132B] p-4 shadow-xs grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+            <div>
+              <span className="text-slate-400 block">API Requests Processed</span>
+              <span className="text-lg font-bold font-mono text-slate-900 dark:text-white">{serverMetrics.requestsTotal}</span>
+            </div>
+            <div>
+              <span className="text-slate-400 block">Avg / Max Server Latency</span>
+              <span className="text-lg font-bold font-mono text-sky-600 dark:text-sky-400">
+                {serverMetrics.avgLatencyMs}ms / {serverMetrics.maxLatencyMs}ms
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-400 block">4xx / 5xx Errors</span>
+              <span className="text-lg font-bold font-mono text-slate-900 dark:text-white">
+                {serverMetrics.errors4xx} / {serverMetrics.errors5xx}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-400 block">Cache &amp; Uptime</span>
+              <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                {serverMetrics.cache} ({serverMetrics.uptimeSeconds}s)
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Diagnostic Check Table */}
         <div className="rounded-2xl border border-sky-100 dark:border-sky-900/60 bg-white dark:bg-[#0B132B] shadow-xs overflow-hidden">

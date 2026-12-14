@@ -279,17 +279,19 @@ app.include_router(
 )
 
 import time
+from fastapi import Depends
+from fastapi.responses import PlainTextResponse
 from sqlalchemy import text
 from app.config.database import AsyncSessionFactory
+from app.dependencies.auth import get_current_active_user
+from app.models.user import User
 from app.services.cache_service import cache_store
+from app.services.metrics_service import metrics_registry
 
 START_TIME = time.time()
 
 
-@app.get("/health", tags=["System"], status_code=status.HTTP_200_OK)
-async def health_check() -> JSONResponse:
-    """Liveness & readiness probe verifying live DB and cache connectivity."""
-    uptime_seconds = int(time.time() - START_TIME)
+async def _probe_dependencies() -> tuple[str, str]:
     db_status = "disconnected"
     try:
         async with AsyncSessionFactory() as session:
@@ -297,8 +299,15 @@ async def health_check() -> JSONResponse:
         db_status = "connected"
     except Exception as exc:
         logger.error(f"Healthcheck database probe failed: {exc}")
-
     cache_status = await cache_store.ping()
+    return db_status, cache_status
+
+
+@app.get("/health", tags=["System"], status_code=status.HTTP_200_OK)
+async def health_check() -> JSONResponse:
+    """Liveness & readiness probe verifying live DB and cache connectivity."""
+    uptime_seconds = int(time.time() - START_TIME)
+    db_status, cache_status = await _probe_dependencies()
     ai_status = "configured" if any([
         settings.OPENAI_API_KEY,
         settings.GEMINI_API_KEY,
@@ -322,3 +331,27 @@ async def health_check() -> JSONResponse:
             "errors": None if healthy else {"database": "unreachable"},
         },
     )
+
+
+@app.get("/metrics", tags=["System"], include_in_schema=False)
+async def prometheus_metrics() -> PlainTextResponse:
+    """Expose Prometheus-compatible operational metrics."""
+    db_status, cache_status = await _probe_dependencies()
+    body = metrics_registry.render_prometheus(
+        db_up=1 if db_status == "connected" else 0,
+        cache_mode=cache_status,
+    )
+    return PlainTextResponse(content=body, media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+@app.get(f"{settings.API_V1_PREFIX}/metrics/summary", tags=["System"])
+async def metrics_summary(
+    current_user: User = Depends(get_current_active_user),
+) -> dict:
+    """Structured telemetry snapshot for the System Diagnostics dashboard."""
+    db_status, cache_status = await _probe_dependencies()
+    return {
+        "success": True,
+        "data": metrics_registry.get_summary(db_status=db_status, cache_status=cache_status),
+        "errors": None,
+    }

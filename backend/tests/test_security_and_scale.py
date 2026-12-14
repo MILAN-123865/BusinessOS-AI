@@ -1,5 +1,6 @@
 import asyncio
 import io
+import sqlite3
 import uuid
 from fastapi import HTTPException, UploadFile
 
@@ -7,6 +8,7 @@ from app.config.database import AsyncSessionFactory
 from app.core.security import create_password_reset_token
 from app.services.ai.tools import tool_execute_readonly_sql
 from app.services.storage_service import _resolve_safe_storage_path, save_uploaded_file
+from scripts.db_backup import backup_sqlite, restore_sqlite
 
 
 def test_health_check_and_security_headers(client):
@@ -173,3 +175,40 @@ def test_storage_traversal_and_blocked_extension_rejected():
             assert exc.status_code == 400
 
     asyncio.run(_upload_blocked())
+
+
+def test_prometheus_metrics_and_summary_endpoint(client, auth_headers):
+    prom_res = client.get("/metrics")
+    assert prom_res.status_code == 200
+    assert "businessos_http_requests_total" in prom_res.text
+    assert "businessos_database_up 1" in prom_res.text
+
+    unauth_summary = client.get("/api/v1/metrics/summary")
+    assert unauth_summary.status_code == 401
+
+    auth_summary = client.get("/api/v1/metrics/summary", headers=auth_headers)
+    assert auth_summary.status_code == 200
+    data = auth_summary.json()["data"]
+    assert data["requestsTotal"] >= 1
+    assert data["database"] == "connected"
+
+
+def test_sqlite_backup_and_restore_roundtrip(tmp_path):
+    src_db = tmp_path / "source.db"
+    conn = sqlite3.connect(str(src_db))
+    conn.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT)")
+    conn.execute("INSERT INTO items (label) VALUES ('backup-ok')")
+    conn.commit()
+    conn.close()
+
+    backup_dir = tmp_path / "backups"
+    archive = backup_sqlite(src_db, backup_dir, keep=2)
+    assert archive.exists()
+    assert archive.name.endswith(".sqlite.gz")
+
+    restored_db = tmp_path / "restored.db"
+    restore_sqlite(archive, restored_db)
+    verify_conn = sqlite3.connect(str(restored_db))
+    row = verify_conn.execute("SELECT label FROM items WHERE id = 1").fetchone()
+    verify_conn.close()
+    assert row == ("backup-ok",)
