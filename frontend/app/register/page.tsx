@@ -62,11 +62,11 @@ export default function RegisterPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: data.email,
+          email: data.email.trim(),
           password: data.password,
           first_name: firstName,
           last_name: lastName,
-          organization_name: data.organizationName,
+          organization_name: data.organizationName.trim(),
         }),
       })
 

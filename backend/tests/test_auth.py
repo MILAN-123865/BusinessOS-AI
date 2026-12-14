@@ -57,10 +57,10 @@ def test_registration_and_login_flow(client):
     )
     assert dup_response.status_code == 400
 
-    # 3. Test login with newly registered credentials
+    # 3. Test login with newly registered credentials (including casing & whitespace)
     login_response = client.post(
         "/api/v1/auth/login",
-        data={"username": test_email, "password": password}
+        data={"username": f"  {test_email.upper()} ", "password": password}
     )
     assert login_response.status_code == 200, login_response.text
     login_data = login_response.json()

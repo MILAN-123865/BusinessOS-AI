@@ -29,6 +29,7 @@ export default function LoginPage() {
   const loginMutation = useLogin()
   const [activeTab, setActiveTab] = useState<'login' | 'register'>('login')
   const [showPassword, setShowPassword] = useState(false)
+  const [showRegPassword, setShowRegPassword] = useState(false)
   const [selectedDemo, setSelectedDemo] = useState<string | null>(null)
   
   // Register state
@@ -47,14 +48,14 @@ export default function LoginPage() {
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: 'admin@example.com',
-      password: 'Admin123!',
+      email: '',
+      password: '',
     },
   })
 
   const onSubmit = (data: LoginFormValues) => {
     loginMutation.mutate({
-      username: data.email,
+      username: data.email.trim(),
       password: data.password,
     })
   }
@@ -84,11 +85,11 @@ export default function LoginPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: regEmail,
+          email: regEmail.trim(),
           password: regPassword,
           first_name: firstName,
           last_name: lastName,
-          organization_name: regOrg,
+          organization_name: regOrg.trim(),
         }),
       })
 
@@ -141,7 +142,11 @@ export default function LoginPage() {
           <button
             type="button"
             suppressHydrationWarning
-            onClick={() => setActiveTab('login')}
+            onClick={() => {
+              setActiveTab('login')
+              setRegError(null)
+              loginMutation.reset()
+            }}
             className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeTab === 'login'
                 ? 'bg-[#0284C7] text-white shadow-md shadow-sky-500/25'
@@ -153,7 +158,11 @@ export default function LoginPage() {
           <button
             type="button"
             suppressHydrationWarning
-            onClick={() => setActiveTab('register')}
+            onClick={() => {
+              setActiveTab('register')
+              setRegError(null)
+              loginMutation.reset()
+            }}
             className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeTab === 'register'
                 ? 'bg-[#0284C7] text-white shadow-md shadow-sky-500/25'
@@ -241,7 +250,11 @@ export default function LoginPage() {
                   className="mb-5 flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 font-medium"
                 >
                   <AlertCircle size={16} className="shrink-0 text-rose-600" />
-                  <span>{(loginMutation.error as any)?.response?.data?.detail || 'Invalid login request.'}</span>
+                  <span>
+                    {(loginMutation.error as any)?.response?.data?.detail ||
+                      (loginMutation.error as Error)?.message ||
+                      'Invalid login request.'}
+                  </span>
                 </motion.div>
               )}
 
@@ -272,6 +285,12 @@ export default function LoginPage() {
                     <label className="text-xs font-bold uppercase tracking-wider text-[#475569]" htmlFor="password">
                       Password
                     </label>
+                    <Link
+                      href="/forgot-password"
+                      className="text-xs font-semibold text-[#0284C7] hover:underline"
+                    >
+                      Forgot password?
+                    </Link>
                   </div>
                   <div className="relative">
                     <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#64748B]">
@@ -400,14 +419,22 @@ export default function LoginPage() {
                       <Lock size={16} />
                     </span>
                     <input
-                      type="password"
+                      type={showRegPassword ? 'text' : 'password'}
                       required
                       minLength={6}
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] py-2.5 pl-10 pr-4 text-sm text-[#0F172A] placeholder-[#94A3B8] outline-none focus:border-[#0284C7] focus:bg-white focus:ring-2 focus:ring-[#0284C7]/20"
+                      className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] py-2.5 pl-10 pr-10 text-sm text-[#0F172A] placeholder-[#94A3B8] outline-none focus:border-[#0284C7] focus:bg-white focus:ring-2 focus:ring-[#0284C7]/20"
                     />
+                    <button
+                      type="button"
+                      suppressHydrationWarning
+                      onClick={() => setShowRegPassword(!showRegPassword)}
+                      className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-[#64748B] hover:text-[#0F172A] transition-colors cursor-pointer"
+                    >
+                      {showRegPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
                   </div>
                 </div>
 

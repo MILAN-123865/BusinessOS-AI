@@ -4,8 +4,10 @@ test.describe('Dashboard Navigation & Workspaces', () => {
   test('should sign in and load the dashboard and navigation sidebar', async ({ page }) => {
     await page.goto('/login')
 
-    // Submit prefilled Super Admin credentials (admin@example.com / Admin123!)
-    const submitBtn = page.locator('button[type="submit"]').first()
+    // Enter Super Admin credentials (admin@example.com / Admin123!)
+    await page.locator('input[type="email"]').fill('admin@example.com')
+    await page.locator('input[type="password"]').fill('Admin123!')
+    const submitBtn = page.locator('form button[type="submit"]').first()
     await submitBtn.click()
 
     await page.waitForURL('**/dashboard', { timeout: 25000 })

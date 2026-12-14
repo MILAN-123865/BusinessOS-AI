@@ -58,7 +58,7 @@ class AuthService:
             )
 
         # Load user with roles & permissions
-        user = await self.user_service.user_repo.get_with_auth_context(email)
+        user = await self.user_service.user_repo.get_with_auth_context(clean_email)
 
         if user is None:
             await cache_store.check_rate_limit(

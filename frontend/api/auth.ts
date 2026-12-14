@@ -35,7 +35,9 @@ export const getMeApi = async (): Promise<User> => {
   return response.data.data
 }
 
-export const refreshTokenApi = async (refreshToken: string): Promise<{ access_token: string }> => {
+export const refreshTokenApi = async (
+  refreshToken: string
+): Promise<{ access_token: string; refresh_token?: string }> => {
   // Use fetch or a separate axios instance without interceptors to avoid infinite loops
   const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
     method: 'POST',
@@ -73,6 +75,16 @@ export const resetPasswordApi = async (
   return response.data
 }
 
-export const logoutApi = async (refreshToken?: string | null): Promise<void> => {
-  await api.post('/auth/logout', { refresh_token: refreshToken ?? null })
+export const logoutApi = async (
+  refreshToken?: string | null,
+  accessToken?: string | null
+): Promise<void> => {
+  await fetch(`${API_BASE_URL}/auth/logout`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+    body: JSON.stringify({ refresh_token: refreshToken ?? null }),
+  })
 }

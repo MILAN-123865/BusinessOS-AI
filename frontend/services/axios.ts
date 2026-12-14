@@ -43,8 +43,14 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config
+    const requestUrl: string = originalRequest?.url || ''
+    const isAuthRoute =
+      requestUrl.includes('/auth/login') ||
+      requestUrl.includes('/auth/register') ||
+      requestUrl.includes('/auth/refresh') ||
+      requestUrl.includes('/auth/logout')
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && !isAuthRoute && !originalRequest?._retry) {
       if (isRefreshing) {
         return new Promise(function (resolve, reject) {
           failedQueue.push({ resolve, reject })
@@ -70,12 +76,12 @@ api.interceptors.response.use(
 
       try {
         const { refreshTokenApi } = await import('../api/auth')
-        const { access_token } = await refreshTokenApi(refreshToken)
-        
+        const { access_token, refresh_token: rotatedRefreshToken } = await refreshTokenApi(refreshToken)
+
         useAuthStore.getState().setAuth(
           useAuthStore.getState().user!,
           access_token,
-          refreshToken
+          rotatedRefreshToken || refreshToken
         )
         api.defaults.headers.common.Authorization = `Bearer ${access_token}`
         processQueue(null, access_token)
