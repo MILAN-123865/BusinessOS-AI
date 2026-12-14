@@ -1,6 +1,8 @@
 import os
 import json
 import logging
+import mimetypes
+import re
 from typing import Optional, List
 from uuid import UUID, uuid4
 from datetime import datetime, timezone
@@ -88,6 +90,38 @@ async def list_documents(
     }
 
 
+async def _get_org_document_or_404(
+    db: AsyncSession,
+    doc_id: UUID,
+    organization_id: Optional[UUID],
+) -> Document:
+    stmt = select(Document).where(Document.id == doc_id)
+    if organization_id is not None:
+        stmt = stmt.where(Document.organization_id == organization_id)
+    result = await db.execute(stmt)
+    doc = result.scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    return doc
+
+
+def _resolve_media_type(doc: Document) -> str:
+    raw = (doc.file_type or "").strip()
+    if raw and raw != "application/octet-stream":
+        return raw
+    guessed, _ = mimetypes.guess_type(doc.title or "")
+    if guessed:
+        return guessed
+    if (doc.title or "").lower().endswith(".pdf"):
+        return "application/pdf"
+    return "application/octet-stream"
+
+
+def _safe_header_filename(name: Optional[str]) -> str:
+    cleaned = re.sub(r'[\r\n"\\]+', "_", (name or "document").strip())
+    return cleaned or "document"
+
+
 @router.get("/{doc_id}", response_model=DocumentEnvelope)
 async def get_document(
     doc_id: UUID,
@@ -95,10 +129,7 @@ async def get_document(
     current_user: User = Depends(get_current_active_user)
 ) -> dict:
     """Retrieve document details by ID."""
-    result = await db.execute(select(Document).where(Document.id == doc_id))
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    doc = await _get_org_document_or_404(db, doc_id, current_user.organization_id)
     return {
         "success": True,
         "message": "Document retrieved successfully.",
@@ -178,10 +209,7 @@ async def download_document(
     current_user: User = Depends(get_current_active_user)
 ):
     """Download the document binary directly with attachment headers."""
-    result = await db.execute(select(Document).where(Document.id == doc_id))
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    doc = await _get_org_document_or_404(db, doc_id, current_user.organization_id)
 
     # Increment downloads counter
     doc.downloads = (doc.downloads or 0) + 1
@@ -192,8 +220,8 @@ async def download_document(
         abs_path = get_file_path(doc.file_url)
         return FileResponse(
             path=str(abs_path),
-            filename=doc.title,
-            media_type=doc.file_type or "application/octet-stream"
+            filename=_safe_header_filename(doc.title),
+            media_type=_resolve_media_type(doc),
         )
     else:
         # Fallback redirect or json if mock
@@ -209,19 +237,18 @@ async def download_document(
 async def stream_document_file(
     doc_id: UUID,
     db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_active_user),
 ):
-    """Stream file for in-browser inline preview (PDF, images, etc.)."""
-    result = await db.execute(select(Document).where(Document.id == doc_id))
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    """Stream file for authenticated in-browser inline preview (PDF, images, text)."""
+    doc = await _get_org_document_or_404(db, doc_id, current_user.organization_id)
 
     if doc.file_url and not doc.file_url.startswith("http"):
         abs_path = get_file_path(doc.file_url)
+        safe_name = _safe_header_filename(doc.title)
         return FileResponse(
             path=str(abs_path),
-            media_type=doc.file_type or "application/octet-stream",
-            headers={"Content-Disposition": f"inline; filename=\"{doc.title}\""}
+            media_type=_resolve_media_type(doc),
+            headers={"Content-Disposition": f'inline; filename="{safe_name}"'}
         )
     else:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File content not found on local storage.")
@@ -234,10 +261,7 @@ async def preview_document(
     current_user: User = Depends(get_current_active_user)
 ) -> dict:
     """Retrieve document preview URLs and metadata."""
-    result = await db.execute(select(Document).where(Document.id == doc_id))
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    doc = await _get_org_document_or_404(db, doc_id, current_user.organization_id)
 
     preview_url = f"{settings.API_V1_PREFIX}/documents/{doc.id}/file" if doc.file_url and not doc.file_url.startswith("http") else doc.file_url
 
@@ -246,7 +270,7 @@ async def preview_document(
         "message": "Document preview retrieved.",
         "data": {
             "previewUrl": preview_url,
-            "mimeType": doc.file_type or "application/octet-stream",
+            "mimeType": _resolve_media_type(doc),
             "name": doc.title,
             "size": doc.size_bytes
         },
@@ -262,10 +286,7 @@ async def update_document(
     current_user: User = Depends(get_current_active_user)
 ) -> dict:
     """Update document metadata."""
-    result = await db.execute(select(Document).where(Document.id == doc_id))
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    doc = await _get_org_document_or_404(db, doc_id, current_user.organization_id)
 
     if payload.name is not None:
         doc.title = payload.name
@@ -292,10 +313,7 @@ async def delete_document(
     current_user: User = Depends(get_current_active_user)
 ) -> dict:
     """Delete document from database and purge from server storage."""
-    result = await db.execute(select(Document).where(Document.id == doc_id))
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    doc = await _get_org_document_or_404(db, doc_id, current_user.organization_id)
 
     response_data = map_document(doc)
 
@@ -321,10 +339,7 @@ async def list_document_versions(
     current_user: User = Depends(get_current_active_user)
 ) -> dict:
     """List persisted document versions."""
-    result = await db.execute(select(Document).where(Document.id == doc_id))
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    doc = await _get_org_document_or_404(db, doc_id, current_user.organization_id)
 
     vers_res = await db.execute(
         select(DocumentVersion)
@@ -377,10 +392,7 @@ async def upload_document_version(
     current_user: User = Depends(get_current_active_user)
 ) -> dict:
     """Upload a new persisted version of an existing document."""
-    result = await db.execute(select(Document).where(Document.id == doc_id))
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    doc = await _get_org_document_or_404(db, doc_id, current_user.organization_id)
 
     try:
         v_num = float(doc.version or "1.0")

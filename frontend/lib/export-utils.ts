@@ -81,7 +81,7 @@ export function exportToPrintableReport<T extends Record<string, any>>(
   })
 
   const tableHeaderHtml = columns
-    .map((c) => `<th style="padding: 8px 12px; background: #f0f7ff; color: #0369a1; border-bottom: 2px solid #bae6fd; text-align: left; font-size: 11px; text-transform: uppercase;">${c.header}</th>`)
+    .map((c) => `<th style="padding: 8px 12px; background: #f0f7ff; color: #0369a1; border-bottom: 2px solid #bae6fd; text-align: left; font-size: 11px; text-transform: uppercase;">${escapeHtml(c.header)}</th>`)
     .join('')
 
   const tableRowsHtml = data
@@ -90,7 +90,7 @@ export function exportToPrintableReport<T extends Record<string, any>>(
       const cells = columns
         .map((c) => {
           const val = typeof c.key === 'function' ? c.key(row) : row[c.key as keyof T]
-          return `<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-size: 12px; color: #1e293b;">${val !== undefined && val !== null ? String(val) : '-'}</td>`
+          return `<td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-size: 12px; color: #1e293b;">${val !== undefined && val !== null ? escapeHtml(String(val)) : '-'}</td>`
         })
         .join('')
       return `<tr style="background: ${bg};">${cells}</tr>`
@@ -101,7 +101,7 @@ export function exportToPrintableReport<T extends Record<string, any>>(
     <!DOCTYPE html>
     <html>
       <head>
-        <title>${title} - BusinessOS Export</title>
+        <title>${escapeHtml(title)} - BusinessOS Export</title>
         <style>
           body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 24px; color: #0f172a; }
           .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0284c7; padding-bottom: 16px; margin-bottom: 20px; }
@@ -143,12 +143,43 @@ export function exportToPrintableReport<T extends Record<string, any>>(
     </html>
   `
 
+  printHtmlWithFallback(htmlContent)
+}
+
+export function escapeHtml(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+export function printHtmlWithFallback(html: string) {
   const printWindow = window.open('', '_blank')
   if (printWindow) {
-    printWindow.document.write(htmlContent)
+    printWindow.document.write(html)
     printWindow.document.close()
-  } else {
-    alert('Please allow popups to print/export reports.')
+    return
+  }
+
+  // Fallback to hidden iframe when browser blocks popups
+  const iframe = document.createElement('iframe')
+  iframe.style.position = 'fixed'
+  iframe.style.width = '0'
+  iframe.style.height = '0'
+  iframe.style.border = '0'
+  document.body.appendChild(iframe)
+  const doc = iframe.contentWindow?.document
+  if (doc) {
+    doc.open()
+    doc.write(html)
+    doc.close()
+    setTimeout(() => {
+      iframe.contentWindow?.focus()
+      iframe.contentWindow?.print()
+      setTimeout(() => document.body.removeChild(iframe), 2000)
+    }, 250)
   }
 }
 

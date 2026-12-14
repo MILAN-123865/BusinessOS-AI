@@ -1,13 +1,21 @@
 import { api } from '../services/axios'
 import { DashboardOverviewResponse, Activity, UpcomingEvent, Notification } from '../types/dashboard'
 
-export const getDashboardOverview = async (): Promise<DashboardOverviewResponse> => {
-  const response = await api.get<{ success: boolean; data: DashboardOverviewResponse }>('/dashboard')
+export const getDashboardOverview = async (
+  departmentId?: string | null
+): Promise<DashboardOverviewResponse> => {
+  const response = await api.get<{ success: boolean; data: DashboardOverviewResponse }>('/dashboard', {
+    params: departmentId ? { department_id: departmentId } : undefined,
+  })
   return response.data.data
 }
 
-export const getRecentActivities = async (): Promise<Activity[]> => {
-  const response = await api.get<{ success: boolean; data: Activity[] }>('/dashboard/activities')
+export const getRecentActivities = async (
+  departmentId?: string | null
+): Promise<Activity[]> => {
+  const response = await api.get<{ success: boolean; data: Activity[] }>('/dashboard/activities', {
+    params: departmentId ? { department_id: departmentId } : undefined,
+  })
   return response.data.data || []
 }
 

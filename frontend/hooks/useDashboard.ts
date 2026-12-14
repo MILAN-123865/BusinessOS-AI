@@ -1,19 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { getDashboardOverview, getRecentActivities, getUpcomingEvents, getNotifications, getAIInsights } from '../api/dashboard'
 
-export function useDashboardOverview() {
+export function useDashboardOverview(departmentId?: string | null) {
   return useQuery({
-    queryKey: ['dashboardOverview'],
-    queryFn: getDashboardOverview,
+    queryKey: ['dashboardOverview', departmentId ?? 'all'],
+    queryFn: () => getDashboardOverview(departmentId),
     staleTime: 1000 * 60 * 2, // 2 minutes
     refetchOnWindowFocus: true,
   })
 }
 
-export function useRecentActivities() {
+export function useRecentActivities(departmentId?: string | null) {
   return useQuery({
-    queryKey: ['recentActivities'],
-    queryFn: getRecentActivities,
+    queryKey: ['recentActivities', departmentId ?? 'all'],
+    queryFn: () => getRecentActivities(departmentId),
     staleTime: 1000 * 60 * 5, // 5 minutes
   })
 }

@@ -3,7 +3,7 @@
 import { Document } from '@/types/document'
 import { getFileIcon, formatBytes } from './DocumentCard'
 import { Download, Share2, Trash2, Eye, ExternalLink } from 'lucide-react'
-import { getDocumentDownloadUrlApi } from '@/api/document'
+import { downloadDocumentFileApi } from '@/api/document'
 
 interface DocumentTableProps {
   documents: Document[]
@@ -45,7 +45,6 @@ export function DocumentTable({
         </thead>
         <tbody className="divide-y divide-border/20">
           {documents.map((doc) => {
-            const downloadUrl = getDocumentDownloadUrlApi(doc.id)
             return (
               <tr
                 key={doc.id}
@@ -85,14 +84,14 @@ export function DocumentTable({
                 {/* Actions */}
                 <td className="p-4 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-end gap-1.5">
-                    <a
-                      href={downloadUrl}
-                      download
-                      className="rounded-lg p-1.5 hover:bg-card text-muted-foreground hover:text-foreground transition-all"
+                    <button
+                      type="button"
+                      onClick={() => void downloadDocumentFileApi(doc.id, doc.name)}
+                      className="rounded-lg p-1.5 hover:bg-card text-muted-foreground hover:text-foreground transition-all cursor-pointer"
                       title="Download File"
                     >
                       <Download size={14} />
-                    </a>
+                    </button>
                     {canShare && onShare && (
                       <button
                         onClick={() => onShare(doc)}

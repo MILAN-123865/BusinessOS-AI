@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { AppLayout } from '@/components/layout/app-layout'
 import { useAuthStore } from '@/store/authStore'
 import {
@@ -56,6 +56,8 @@ type EmployeeFormValues = z.infer<typeof employeeSchema>
 
 export default function EmployeesPage() {
   const user = useAuthStore((state) => state.user)
+  const activeDepartmentId = useAuthStore((state) => state.activeDepartmentId)
+  const setActiveDepartment = useAuthStore((state) => state.setActiveDepartment)
   const toast = useToast()
 
   // Fetch employees, departments, and roles
@@ -77,9 +79,13 @@ export default function EmployeesPage() {
 
   // Search & Filtering States
   const [searchQuery, setSearchQuery] = useState('')
-  const [selectedDeptId, setSelectedDeptId] = useState('All')
+  const [selectedDeptId, setSelectedDeptId] = useState(activeDepartmentId || 'All')
   const [selectedRoleId, setSelectedRoleId] = useState('All')
   const [selectedStatus, setSelectedStatus] = useState('All')
+
+  useEffect(() => {
+    setSelectedDeptId(activeDepartmentId || 'All')
+  }, [activeDepartmentId])
 
   // Dialog Modals States
   const [isInviteOpen, setIsInviteOpen] = useState(false)
@@ -416,7 +422,16 @@ export default function EmployeesPage() {
               <div className="flex gap-3">
                 <select
                   value={selectedDeptId}
-                  onChange={(e) => setSelectedDeptId(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value
+                    setSelectedDeptId(nextVal)
+                    if (nextVal === 'All') {
+                      setActiveDepartment(null, null)
+                    } else {
+                      const dept = departments.find((d) => d.id === nextVal)
+                      setActiveDepartment(nextVal, dept?.name || null)
+                    }
+                  }}
                   className="rounded-xl border border-border/40 bg-background/50 px-3 py-2 text-xs text-foreground outline-none focus:border-accent"
                 >
                   <option value="All">All Departments</option>

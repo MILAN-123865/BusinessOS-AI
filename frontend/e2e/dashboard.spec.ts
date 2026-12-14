@@ -19,5 +19,22 @@ test.describe('Dashboard Navigation & Workspaces', () => {
     // Check sidebar navigation links
     const sidebar = page.locator('aside, nav').first()
     await expect(sidebar).toBeVisible()
+
+    // Switch active department in WorkspaceHeader and verify dashboard reacts
+    const workspaceBtn = page.locator('header button').first()
+    await expect(workspaceBtn).toContainText(/Northwind Traders Inc/i, { timeout: 15000 })
+    await workspaceBtn.click()
+
+    const deptOption = page.getByRole('button', { name: 'Supply Chain & Logistics' })
+    await expect(deptOption).toBeVisible({ timeout: 10000 })
+    const scopedDashPromise = page.waitForResponse(
+      (resp) => resp.url().includes('/dashboard') && resp.url().includes('department_id=')
+    )
+    await deptOption.click()
+    const scopedResp = await scopedDashPromise
+    expect(scopedResp.status()).toBe(200)
+
+    await expect(page.getByText(/Department: Supply Chain & Logistics/i)).toBeVisible({ timeout: 10000 })
+    await expect(workspaceBtn).toContainText(/Supply Chain & Logistics/i)
   })
 })

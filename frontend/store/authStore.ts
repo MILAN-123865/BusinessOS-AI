@@ -9,9 +9,12 @@ interface AuthState {
   refreshToken: string | null
   isAuthenticated: boolean
   simulatedRole: SimulatedRoleProfile | null
-  
+  activeDepartmentId: string | null
+  activeDepartmentName: string | null
+
   setAuth: (user: User, accessToken: string, refreshToken: string) => void
   updateUser: (user: User) => void
+  setActiveDepartment: (departmentId: string | null, departmentName?: string | null) => void
   clearAuth: () => void
   
   // RBAC Simulator controls
@@ -33,12 +36,27 @@ export const useAuthStore = create<AuthState>()(
       refreshToken: null,
       isAuthenticated: false,
       simulatedRole: null,
+      activeDepartmentId: null,
+      activeDepartmentName: null,
 
       setAuth: (user, accessToken, refreshToken) =>
         set({ user, accessToken, refreshToken, isAuthenticated: true }),
       updateUser: (user) => set({ user }),
+      setActiveDepartment: (departmentId, departmentName = null) =>
+        set({
+          activeDepartmentId: departmentId,
+          activeDepartmentName: departmentId ? departmentName : null,
+        }),
       clearAuth: () =>
-        set({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false, simulatedRole: null }),
+        set({
+          user: null,
+          accessToken: null,
+          refreshToken: null,
+          isAuthenticated: false,
+          simulatedRole: null,
+          activeDepartmentId: null,
+          activeDepartmentName: null,
+        }),
 
       setSimulatedRole: (role) => set({ simulatedRole: role }),
       

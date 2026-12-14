@@ -16,7 +16,7 @@ import {
   FolderOpen,
 } from 'lucide-react'
 import { motion } from 'framer-motion'
-import { getDocumentDownloadUrlApi } from '@/api/document'
+import { downloadDocumentFileApi } from '@/api/document'
 
 interface DocumentCardProps {
   document: Document
@@ -72,8 +72,6 @@ export function DocumentCard({
   canDelete = false,
   canShare = false,
 }: DocumentCardProps) {
-  const downloadUrl = getDocumentDownloadUrlApi(document.id)
-
   return (
     <motion.div
       whileHover={{ scale: 1.015, y: -2 }}
@@ -88,15 +86,17 @@ export function DocumentCard({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-            <a
-              href={downloadUrl}
-              download
-              onClick={(e) => e.stopPropagation()}
-              className="rounded-lg p-1.5 hover:bg-card text-muted-foreground hover:text-foreground transition-all"
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                void downloadDocumentFileApi(document.id, document.name)
+              }}
+              className="rounded-lg p-1.5 hover:bg-card text-muted-foreground hover:text-foreground transition-all cursor-pointer"
               title="Download File"
             >
               <Download size={14} />
-            </a>
+            </button>
             {canShare && onShare && (
               <button
                 onClick={(e) => {

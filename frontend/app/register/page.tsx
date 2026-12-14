@@ -155,6 +155,7 @@ export default function RegisterPage() {
               <input
                 id="fullName"
                 type="text"
+                suppressHydrationWarning
                 placeholder="e.g. Milan Rathod"
                 className={`w-full rounded-xl border bg-[#F8FAFC] py-2.5 pl-10 pr-4 text-sm text-[#0F172A] placeholder-[#94A3B8] outline-none transition-all focus:border-[#0284C7] focus:bg-white focus:ring-2 focus:ring-[#0284C7]/20 ${errors.fullName ? 'border-rose-400' : 'border-[#CBD5E1]'}`}
                 {...register('fullName')}
@@ -174,6 +175,7 @@ export default function RegisterPage() {
               <input
                 id="organizationName"
                 type="text"
+                suppressHydrationWarning
                 placeholder="e.g. Northwind Traders Inc."
                 className={`w-full rounded-xl border bg-[#F8FAFC] py-2.5 pl-10 pr-4 text-sm text-[#0F172A] placeholder-[#94A3B8] outline-none transition-all focus:border-[#0284C7] focus:bg-white focus:ring-2 focus:ring-[#0284C7]/20 ${errors.organizationName ? 'border-rose-400' : 'border-[#CBD5E1]'}`}
                 {...register('organizationName')}
@@ -193,6 +195,7 @@ export default function RegisterPage() {
               <input
                 id="email"
                 type="email"
+                suppressHydrationWarning
                 placeholder="name@company.com"
                 className={`w-full rounded-xl border bg-[#F8FAFC] py-2.5 pl-10 pr-4 text-sm text-[#0F172A] placeholder-[#94A3B8] outline-none transition-all focus:border-[#0284C7] focus:bg-white focus:ring-2 focus:ring-[#0284C7]/20 ${errors.email ? 'border-rose-400' : 'border-[#CBD5E1]'}`}
                 {...register('email')}
@@ -213,6 +216,7 @@ export default function RegisterPage() {
                 <input
                   id="password"
                   type="password"
+                  suppressHydrationWarning
                   placeholder="••••••••"
                   className={`w-full rounded-xl border bg-[#F8FAFC] py-2.5 pl-10 pr-4 text-sm text-[#0F172A] placeholder-[#94A3B8] outline-none transition-all focus:border-[#0284C7] focus:bg-white focus:ring-2 focus:ring-[#0284C7]/20 ${errors.password ? 'border-rose-400' : 'border-[#CBD5E1]'}`}
                   {...register('password')}
@@ -232,6 +236,7 @@ export default function RegisterPage() {
                 <input
                   id="confirmPassword"
                   type="password"
+                  suppressHydrationWarning
                   placeholder="••••••••"
                   className={`w-full rounded-xl border bg-[#F8FAFC] py-2.5 pl-10 pr-4 text-sm text-[#0F172A] placeholder-[#94A3B8] outline-none transition-all focus:border-[#0284C7] focus:bg-white focus:ring-2 focus:ring-[#0284C7]/20 ${errors.confirmPassword ? 'border-rose-400' : 'border-[#CBD5E1]'}`}
                   {...register('confirmPassword')}

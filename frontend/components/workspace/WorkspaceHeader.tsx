@@ -15,10 +15,12 @@ import {
   Network,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/authStore'
+import { useLogout } from '@/hooks/useAuth'
 import { useCurrentOrganization } from '@/hooks/useOrganizations'
 import { useOrganizationDepartments } from '@/hooks/useDepartments'
 import { NotificationCenter } from '@/components/ui/notification-center'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
+import { useToast } from '@/components/providers/toast-provider'
 
 const BREADCRUMB_MAP: Record<string, { category: string; label: string }> = {
   '/dashboard': { category: 'Workspace', label: 'Dashboard' },
@@ -50,7 +52,9 @@ const BREADCRUMB_MAP: Record<string, { category: string; label: string }> = {
 export function WorkspaceHeader() {
   const pathname = usePathname()
   const router = useRouter()
-  const { user, clearAuth } = useAuthStore()
+  const { user, activeDepartmentId, activeDepartmentName, setActiveDepartment } = useAuthStore()
+  const handleLogout = useLogout()
+  const toast = useToast()
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
@@ -60,13 +64,15 @@ export function WorkspaceHeader() {
   const { data: currentOrg } = useCurrentOrganization()
   const { data: departments = [] } = useOrganizationDepartments(currentOrg?.id || '')
 
-  const [selectedDeptId, setSelectedDeptId] = useState<string | null>(null)
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false)
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
 
   const activeUser = mounted ? user : null
   const orgName = (mounted && currentOrg?.name) || 'BusinessOS Workspace'
-  const selectedDept = departments.find((d) => d.id === selectedDeptId) || null
+  const selectedDept = mounted
+    ? departments.find((d) => d.id === activeDepartmentId) ||
+      (activeDepartmentId && activeDepartmentName ? { id: activeDepartmentId, name: activeDepartmentName } : null)
+    : null
   const headerBadgeLabel = selectedDept ? `${orgName} • ${selectedDept.name}` : orgName
 
   const currentRouteInfo = (pathname && BREADCRUMB_MAP[pathname]) || {
@@ -80,11 +86,6 @@ export function WorkspaceHeader() {
     if (typeof window !== 'undefined' && (window as any).openCommandPalette) {
       ;(window as any).openCommandPalette()
     }
-  }
-
-  const handleLogout = () => {
-    clearAuth()
-    router.replace('/login')
   }
 
   return (
@@ -117,11 +118,12 @@ export function WorkspaceHeader() {
                     </p>
                     <button
                       onClick={() => {
-                        setSelectedDeptId(null)
+                        setActiveDepartment(null, null)
                         setIsWorkspaceOpen(false)
+                        toast.info(`Switched view to all of ${orgName}.`)
                       }}
                       className={`w-full flex items-center justify-between rounded-xl px-2.5 py-2 text-xs transition-colors cursor-pointer ${
-                        !selectedDeptId
+                        !activeDepartmentId
                           ? 'bg-[#E0F2FE] dark:bg-sky-950/70 text-[#0284C7] dark:text-sky-300 font-bold'
                           : 'text-[#475569] dark:text-slate-300 hover:bg-[#F0F7FF] dark:hover:bg-slate-800/80'
                       }`}
@@ -135,7 +137,7 @@ export function WorkspaceHeader() {
                           </p>
                         )}
                       </div>
-                      {!selectedDeptId && <Check size={14} className="text-[#0284C7] dark:text-sky-400 shrink-0" />}
+                      {!activeDepartmentId && <Check size={14} className="text-[#0284C7] dark:text-sky-400 shrink-0" />}
                     </button>
 
                     {departments.length > 0 && (
@@ -145,13 +147,14 @@ export function WorkspaceHeader() {
                         </p>
                         <div className="max-h-44 overflow-y-auto space-y-0.5">
                           {departments.map((dept) => {
-                            const isSelected = selectedDeptId === dept.id
+                            const isSelected = activeDepartmentId === dept.id
                             return (
                               <button
                                 key={dept.id}
                                 onClick={() => {
-                                  setSelectedDeptId(dept.id)
+                                  setActiveDepartment(dept.id, dept.name)
                                   setIsWorkspaceOpen(false)
+                                  toast.info(`Filtered workspace view to ${dept.name}.`)
                                 }}
                                 className={`w-full flex items-center justify-between rounded-xl px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
                                   isSelected

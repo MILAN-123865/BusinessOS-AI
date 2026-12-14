@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { useDashboardOverview, useRecentActivities, useUpcomingEvents } from '@/hooks/useDashboard'
+import { useAuthStore } from '@/store/authStore'
 import { DashboardCharts } from '@/components/dashboard/dashboard-charts'
 import { DashboardWidgets } from '@/components/calendar/DashboardWidgets'
 import { QuickStartGuide } from '@/components/dashboard/quick-start-guide'
@@ -51,8 +52,9 @@ const itemVariants = {
 }
 
 export default function DashboardPage() {
-  const { data: overview, isLoading: overviewLoading, isError: overviewError, refetch, isFetching } = useDashboardOverview()
-  const { data: activities = [], isLoading: activitiesLoading } = useRecentActivities()
+  const { activeDepartmentId, activeDepartmentName, setActiveDepartment } = useAuthStore()
+  const { data: overview, isLoading: overviewLoading, isError: overviewError, refetch, isFetching } = useDashboardOverview(activeDepartmentId)
+  const { data: activities = [], isLoading: activitiesLoading } = useRecentActivities(activeDepartmentId)
   const { data: events = [], isLoading: eventsLoading } = useUpcomingEvents()
 
   const formatKpiValue = (key: string, val: number) => {
@@ -78,7 +80,7 @@ export default function DashboardPage() {
           className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#E2E8F0] pb-5"
         >
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl font-extrabold tracking-tight text-[#0F172A]">
                 Dashboard Overview
               </h1>
@@ -86,6 +88,17 @@ export default function DashboardPage() {
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 Live System
               </span>
+              {activeDepartmentId && activeDepartmentName && (
+                <button
+                  type="button"
+                  onClick={() => setActiveDepartment(null, null)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-[#0284C7] border border-[#BAE6FD] hover:bg-sky-100 transition-colors cursor-pointer"
+                  title="Clear active department filter"
+                >
+                  <span>Department: {activeDepartmentName}</span>
+                  <span className="text-[10px] font-bold">✕</span>
+                </button>
+              )}
             </div>
             <p className="mt-1 text-sm text-[#64748B]">
               Real-time enterprise metrics, workspace activities, and performance telemetry.

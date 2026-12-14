@@ -1,8 +1,11 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, status
+from typing import Optional
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.future import select
 from sqlalchemy import func
 from app.dependencies.database import get_db_session
+from app.models.department import Department
 from app.models.user import User
 from app.models.project import Project
 from app.models.task import Task
@@ -19,6 +22,7 @@ router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 @router.get("/", status_code=status.HTTP_200_OK, include_in_schema=False)
 @router.get("/metrics", status_code=status.HTTP_200_OK, include_in_schema=False)
 async def get_dashboard_overview(
+    department_id: Optional[UUID] = Query(None),
     db: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_active_user)
 ) -> dict:
@@ -32,12 +36,40 @@ async def get_dashboard_overview(
     anchor_date = latest_date if (latest_date and latest_date < (today - timedelta(days=7))) else today
     week_ago = anchor_date - timedelta(days=7)
     month_ago = anchor_date - timedelta(days=30)
-    
-    # Basic counts
-    active_employees_count = (await db.execute(select(func.count(User.id)).where(User.is_active == True))).scalar() or 0
-    customers_count = (await db.execute(select(func.count(Client.id)))).scalar() or 0
-    products_count = (await db.execute(select(func.count(Product.id)))).scalar() or 0
-    orders_count = (await db.execute(select(func.count(Order.id)))).scalar() or 0
+
+    org_id = current_user.organization_id
+    dept_user_ids = None
+    if department_id is not None:
+        dept_res = await db.execute(
+            select(Department).where(
+                Department.id == department_id,
+                Department.organization_id == org_id,
+                Department.is_deleted == False,
+            )
+        )
+        if not dept_res.scalar_one_or_none():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Department not found.")
+        uid_rows = (
+            await db.execute(
+                select(User.id).where(
+                    User.organization_id == org_id,
+                    User.department_id == department_id,
+                    User.is_active == True,
+                    User.is_deleted == False,
+                )
+            )
+        ).all()
+        dept_user_ids = [row[0] for row in uid_rows]
+
+    user_filters = [User.organization_id == org_id, User.is_active == True, User.is_deleted == False]
+    if department_id is not None:
+        user_filters.append(User.department_id == department_id)
+
+    # Basic counts (organization + optional department scoped)
+    active_employees_count = (await db.execute(select(func.count(User.id)).where(*user_filters))).scalar() or 0
+    customers_count = (await db.execute(select(func.count(Client.id)).where(Client.organization_id == org_id))).scalar() or 0
+    products_count = (await db.execute(select(func.count(Product.id)).where(Product.organization_id == org_id))).scalar() or 0
+    orders_count = (await db.execute(select(func.count(Order.id)).where(Order.organization_id == org_id))).scalar() or 0
     
     # Analytics data
     todays_analytics = (await db.execute(select(AnalyticsData).where(AnalyticsData.date == anchor_date))).scalar_one_or_none()
@@ -67,11 +99,11 @@ async def get_dashboard_overview(
     month_profit = float(monthly_stats[2] or 0.0)
 
     # Top Products
-    top_products_res = await db.execute(select(Product).limit(5))
+    top_products_res = await db.execute(select(Product).where(Product.organization_id == org_id).limit(5))
     top_products = [{"id": str(p.id), "name": p.name, "price": float(p.price)} for p in top_products_res.scalars().all()]
     
     # Recent Orders
-    recent_orders_res = await db.execute(select(Order).order_by(Order.order_date.desc()).limit(5))
+    recent_orders_res = await db.execute(select(Order).where(Order.organization_id == org_id).order_by(Order.order_date.desc()).limit(5))
     recent_orders = [{"id": str(o.id), "order_number": o.order_number, "total_amount": float(o.total_amount), "status": o.status} for o in recent_orders_res.scalars().all()]
 
     # Chart data (latest 30 analytics snapshots in chronological order)
@@ -86,7 +118,7 @@ async def get_dashboard_overview(
     # Employee Growth computed dynamically from active User.created_at timestamps
     users_res = await db.execute(
         select(User.created_at)
-        .where(User.is_active == True, User.is_deleted == False)
+        .where(*user_filters)
         .order_by(User.created_at.asc())
     )
     user_dates = [row[0] for row in users_res.all() if row[0] is not None]
@@ -102,7 +134,13 @@ async def get_dashboard_overview(
     ] or [{"name": now.strftime("%b %Y"), "count": active_employees_count}]
 
     # Projects by Status
-    proj_status_res = await db.execute(select(Project.status, func.count(Project.id)).group_by(Project.status))
+    proj_stmt = select(Project.status, func.count(Project.id)).where(Project.organization_id == org_id)
+    if dept_user_ids is not None:
+        if dept_user_ids:
+            proj_stmt = proj_stmt.where(Project.project_manager_id.in_(dept_user_ids))
+        else:
+            proj_stmt = proj_stmt.where(Project.id == None)
+    proj_status_res = await db.execute(proj_stmt.group_by(Project.status))
     projects_by_status = [{"name": s, "value": c} for s, c in proj_status_res.all()]
     if not projects_by_status:
         projects_by_status = [{"name": "No Projects", "value": 1}]
@@ -139,15 +177,31 @@ async def get_dashboard_overview(
 
 @router.get("/activities", status_code=status.HTTP_200_OK)
 async def get_recent_activities(
+    department_id: Optional[UUID] = Query(None),
     db: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_active_user)
 ) -> dict:
-    res = await db.execute(
+    stmt = (
         select(Activity)
         .options(selectinload(Activity.user))
-        .order_by(Activity.created_at.desc())
-        .limit(5)
+        .where(Activity.organization_id == current_user.organization_id)
     )
+    if department_id is not None:
+        uid_rows = (
+            await db.execute(
+                select(User.id).where(
+                    User.organization_id == current_user.organization_id,
+                    User.department_id == department_id,
+                )
+            )
+        ).all()
+        dept_uids = [row[0] for row in uid_rows]
+        if dept_uids:
+            stmt = stmt.where(Activity.user_id.in_(dept_uids))
+        else:
+            return {"success": True, "message": "Recent activities retrieved successfully.", "data": [], "errors": None}
+
+    res = await db.execute(stmt.order_by(Activity.created_at.desc()).limit(5))
     activities = res.scalars().all()
     
     data = []

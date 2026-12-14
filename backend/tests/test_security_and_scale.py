@@ -212,3 +212,70 @@ def test_sqlite_backup_and_restore_roundtrip(tmp_path):
     row = verify_conn.execute("SELECT label FROM items WHERE id = 1").fetchone()
     verify_conn.close()
     assert row == ("backup-ok",)
+
+
+def test_document_pdf_upload_preview_and_tenant_isolation(client, auth_headers):
+    suffix = uuid.uuid4().hex[:8]
+    pdf_bytes = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+    upload_res = client.post(
+        "/api/v1/documents/upload",
+        files={"file": (f"contract_{suffix}.pdf", io.BytesIO(pdf_bytes), "application/pdf")},
+        headers=auth_headers,
+    )
+    assert upload_res.status_code == 201, upload_res.text
+    doc_id = upload_res.json()["data"]["id"]
+
+    try:
+        # Unauthenticated inline file access must be blocked
+        unauth_file = client.get(f"/api/v1/documents/{doc_id}/file")
+        assert unauth_file.status_code == 401
+
+        # Authenticated inline PDF preview returns 200 + inline PDF headers
+        ok_file = client.get(f"/api/v1/documents/{doc_id}/file", headers=auth_headers)
+        assert ok_file.status_code == 200
+        assert ok_file.headers.get("content-type", "").startswith("application/pdf")
+        assert "inline" in ok_file.headers.get("content-disposition", "").lower()
+        assert ok_file.content.startswith(b"%PDF-1.4")
+
+        # Isolated Tenant B must receive 404 on preview and download
+        reg_res = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": f"doc_iso_{suffix}@sec-test.io",
+                "password": "StrongPassword123!",
+                "first_name": "Doc",
+                "last_name": "Iso",
+                "organization_name": f"Doc Iso Corp {suffix}",
+            },
+        )
+        assert reg_res.status_code == 201, reg_res.text
+        other_headers = {"Authorization": f"Bearer {reg_res.json()['access_token']}"}
+        assert client.get(f"/api/v1/documents/{doc_id}/file", headers=other_headers).status_code == 404
+        assert client.get(f"/api/v1/documents/{doc_id}/download", headers=other_headers).status_code == 404
+    finally:
+        del_res = client.delete(f"/api/v1/documents/{doc_id}", headers=auth_headers)
+        assert del_res.status_code == 200
+
+
+def test_dashboard_department_scoping(client, auth_headers):
+    org_res = client.get("/api/v1/organizations/current", headers=auth_headers)
+    assert org_res.status_code == 200
+    org_id = org_res.json()["data"]["id"]
+
+    depts_res = client.get(f"/api/v1/departments/organization/{org_id}", headers=auth_headers)
+    assert depts_res.status_code == 200
+    depts = depts_res.json()["data"]
+    assert len(depts) >= 2
+
+    all_dash = client.get("/api/v1/dashboard", headers=auth_headers)
+    assert all_dash.status_code == 200
+    total_users = all_dash.json()["data"]["metrics"]["users"]["value"]
+
+    dept_id = depts[0]["id"]
+    scoped_dash = client.get(f"/api/v1/dashboard?department_id={dept_id}", headers=auth_headers)
+    assert scoped_dash.status_code == 200
+    scoped_users = scoped_dash.json()["data"]["metrics"]["users"]["value"]
+    assert scoped_users <= total_users
+
+    missing_dept = client.get(f"/api/v1/dashboard?department_id={uuid.uuid4()}", headers=auth_headers)
+    assert missing_dept.status_code == 404

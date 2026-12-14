@@ -64,9 +64,31 @@ export const uploadDocumentApi = async (
   return response.data.data
 }
 
-// Download file (returns blob or link)
+// Download file (returns blob or triggers authenticated download)
 export const getDocumentDownloadUrlApi = (id: string): string => {
   return `${api.defaults.baseURL}/documents/${id}/download`
+}
+
+export const fetchDocumentBlobApi = async (
+  id: string,
+  mode: 'file' | 'download' = 'file'
+): Promise<Blob> => {
+  const response = await api.get(`/documents/${id}/${mode}`, {
+    responseType: 'blob',
+  })
+  return response.data as Blob
+}
+
+export const downloadDocumentFileApi = async (id: string, filename: string): Promise<void> => {
+  const blob = await fetchDocumentBlobApi(id, 'download')
+  const blobUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = blobUrl
+  link.download = filename || 'document'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
 }
 
 // Preview file

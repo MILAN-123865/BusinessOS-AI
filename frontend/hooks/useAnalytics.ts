@@ -19,7 +19,8 @@ export const useExportAnalytics = () => {
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `analytics_report_${new Date().getTime()}.${variables.format}`
+      const ext = variables.format === 'excel' ? 'csv' : variables.format
+      a.download = `analytics_report_${new Date().getTime()}.${ext}`
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)

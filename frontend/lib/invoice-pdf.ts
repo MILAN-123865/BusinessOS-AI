@@ -41,13 +41,15 @@ export interface InvoiceData {
   notes?: string
 }
 
+import { escapeHtml, printHtmlWithFallback } from './export-utils'
+
 export function printCorporateInvoice(invoice: InvoiceData) {
   const itemsHtml = invoice.items
     .map(
       (item, idx) => `
     <tr style="background: ${idx % 2 === 0 ? '#ffffff' : '#f8fafc'};">
       <td style="padding: 10px 14px; border-bottom: 1px solid #e2e8f0; font-size: 12px; color: #1e293b;">
-        <strong>${item.description}</strong>
+        <strong>${escapeHtml(item.description)}</strong>
       </td>
       <td style="padding: 10px 14px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: center; color: #475569;">
         ${item.quantity}
@@ -276,11 +278,5 @@ export function printCorporateInvoice(invoice: InvoiceData) {
     </html>
   `
 
-  const printWindow = window.open('', '_blank')
-  if (printWindow) {
-    printWindow.document.write(html)
-    printWindow.document.close()
-  } else {
-    alert('Please allow popups to print/download invoice PDF.')
-  }
+  printHtmlWithFallback(html)
 }

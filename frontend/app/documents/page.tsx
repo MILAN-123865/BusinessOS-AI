@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import {
   FileText,
   Clock,
@@ -23,7 +23,7 @@ import {
   Filter,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { API_BASE_URL } from '@/services/axios'
+import { fetchDocumentBlobApi, downloadDocumentFileApi } from '@/api/document'
 import { format } from 'date-fns'
 import { AppLayout } from '@/components/layout/app-layout'
 import { Card, CardContent } from '@/components/ui/card'
@@ -36,6 +36,27 @@ import {
 import { Document } from '@/types/document'
 import { useConfirm } from '@/components/providers/confirm-provider'
 import { useToast } from '@/components/providers/toast-provider'
+import { useAuthStore } from '@/store/authStore'
+
+const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg']
+const TEXT_EXTENSIONS = ['txt', 'csv', 'json', 'md', 'log', 'xml', 'yml', 'yaml', 'py', 'js', 'ts', 'tsx', 'html', 'css']
+
+function getCleanExt(doc: Pick<Document, 'extension' | 'name'>): string {
+  const fromField = doc.extension?.toLowerCase().replace('.', '').trim()
+  if (fromField) return fromField
+  if (doc.name.includes('.')) {
+    return doc.name.split('.').pop()?.toLowerCase().trim() || ''
+  }
+  return ''
+}
+
+function parseCsvRows(raw: string): string[][] {
+  return raw
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0)
+    .slice(0, 200)
+    .map((line) => line.split(',').map((cell) => cell.replace(/^"|"$/g, '').trim()))
+}
 
 export default function DocumentsPage() {
   const { data: documents = [], isLoading } = useDocuments()
@@ -43,13 +64,88 @@ export default function DocumentsPage() {
   const deleteMutation = useDeleteDocument()
   const confirm = useConfirm()
   const toast = useToast()
+  const { activeDepartmentId, activeDepartmentName, setActiveDepartment } = useAuthStore()
 
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('all')
   const [previewDoc, setPreviewDoc] = useState<Document | null>(null)
+  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null)
+  const [previewText, setPreviewText] = useState<string | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [previewError, setPreviewError] = useState<string | null>(null)
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let active = true
+    let objectUrl: string | null = null
+
+    if (!previewDoc) {
+      setPreviewBlobUrl(null)
+      setPreviewText(null)
+      setPreviewError(null)
+      setPreviewLoading(false)
+      return
+    }
+
+    const ext = getCleanExt(previewDoc)
+    const isPdf = ext === 'pdf'
+    const isImage = IMAGE_EXTENSIONS.includes(ext)
+    const isText = TEXT_EXTENSIONS.includes(ext)
+
+    if (!isPdf && !isImage && !isText) {
+      setPreviewBlobUrl(null)
+      setPreviewText(null)
+      setPreviewError(null)
+      setPreviewLoading(false)
+      return
+    }
+
+    setPreviewLoading(true)
+    setPreviewError(null)
+    setPreviewBlobUrl(null)
+    setPreviewText(null)
+
+    fetchDocumentBlobApi(previewDoc.id, 'file')
+      .then(async (blob) => {
+        if (!active) return
+        if (isText) {
+          const text = await blob.text()
+          if (active) setPreviewText(text)
+        } else {
+          const typedBlob =
+            isPdf && blob.type !== 'application/pdf'
+              ? new Blob([blob], { type: 'application/pdf' })
+              : blob
+          objectUrl = URL.createObjectURL(typedBlob)
+          setPreviewBlobUrl(objectUrl)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setPreviewError('Could not load document preview. Try downloading the file instead.')
+        }
+      })
+      .finally(() => {
+        if (active) setPreviewLoading(false)
+      })
+
+    return () => {
+      active = false
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl)
+      }
+    }
+  }, [previewDoc])
+
+  const handleDownload = async (doc: Document) => {
+    try {
+      await downloadDocumentFileApi(doc.id, doc.name)
+    } catch {
+      toast.error(`Failed to download "${doc.name}".`)
+    }
+  }
 
   const formatSize = (bytes: number) => {
     if (!bytes || bytes === 0) return '0 Bytes'
@@ -74,8 +170,10 @@ export default function DocumentsPage() {
     try {
       await uploadMutation.mutateAsync({ file })
       setIsUploadModalOpen(false)
-    } catch (err) {
-      console.error('Upload failed:', err)
+      toast.success(`Uploaded "${file.name}" successfully.`)
+    } catch (err: any) {
+      const msg = err?.response?.data?.detail || `Failed to upload "${file.name}".`
+      toast.error(msg)
     }
   }
 
@@ -104,6 +202,10 @@ export default function DocumentsPage() {
   }
 
   const filteredDocs = documents.filter((doc) => {
+    if (activeDepartmentId && doc.department_id !== activeDepartmentId) {
+      return false
+    }
+
     const matchesSearch =
       doc.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       doc.tags?.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -111,11 +213,11 @@ export default function DocumentsPage() {
     if (!matchesSearch) return false
 
     if (selectedTypeFilter === 'all') return true
-    const ext = doc.extension?.toLowerCase() || ''
+    const ext = getCleanExt(doc)
     if (selectedTypeFilter === 'pdf') return ext === 'pdf'
     if (selectedTypeFilter === 'sheets') return ['xls', 'xlsx', 'csv'].includes(ext)
-    if (selectedTypeFilter === 'docs') return ['doc', 'docx', 'txt'].includes(ext)
-    if (selectedTypeFilter === 'images') return ['png', 'jpg', 'jpeg', 'svg', 'webp'].includes(ext)
+    if (selectedTypeFilter === 'docs') return ['doc', 'docx', 'txt', 'md', 'log'].includes(ext)
+    if (selectedTypeFilter === 'images') return IMAGE_EXTENSIONS.includes(ext)
     if (selectedTypeFilter === 'archives') return ['zip', 'rar', 'tar', 'gz'].includes(ext)
     return true
   })
@@ -134,7 +236,18 @@ export default function DocumentsPage() {
               Secure enterprise file storage, inline preview, and version history.
             </p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {activeDepartmentId && activeDepartmentName && (
+              <button
+                type="button"
+                onClick={() => setActiveDepartment(null, null)}
+                className="flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
+                title="Show all departments"
+              >
+                <span>Dept: {activeDepartmentName}</span>
+                <X size={13} />
+              </button>
+            )}
             <button
               onClick={() => setIsUploadModalOpen(true)}
               className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-all cursor-pointer"
@@ -252,9 +365,8 @@ export default function DocumentsPage() {
           ) : (
             <div className="divide-y divide-border/40">
               {filteredDocs.map((doc) => {
-                const ext = doc.extension?.toLowerCase() || 'file'
-                const canPreview = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'svg', 'txt', 'csv', 'json'].includes(ext)
-                const downloadUrl = `${API_BASE_URL}/documents/${doc.id}/download`
+                const ext = getCleanExt(doc) || 'file'
+                const canPreview = ext === 'pdf' || IMAGE_EXTENSIONS.includes(ext) || TEXT_EXTENSIONS.includes(ext)
 
                 return (
                   <div
@@ -306,16 +418,15 @@ export default function DocumentsPage() {
                         </button>
                       )}
 
-                      <a
-                        href={downloadUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => handleDownload(doc)}
                         className="flex items-center gap-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer"
                         title="Download file"
                       >
                         <Download size={13} />
                         <span>Download</span>
-                      </a>
+                      </button>
 
                       <button
                         onClick={() => handleDelete(doc.id, doc.name)}
@@ -374,14 +485,14 @@ export default function DocumentsPage() {
                     onChange={(e) => {
                       if (e.target.files?.[0]) handleFileUpload(e.target.files[0])
                     }}
-                    accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.zip,.txt,.json"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.gif,.webp,.svg,.zip,.rar,.tar,.gz,.txt,.json,.md,.log,.xml,.yml,.yaml"
                   />
                   <UploadCloud size={36} className="text-primary mb-2" />
                   <p className="text-xs font-semibold text-foreground">
                     Drag and drop files here, or <span className="text-primary underline">browse</span>
                   </p>
                   <p className="text-[10px] text-muted-foreground mt-1">
-                    Supports PDF, DOCX, XLSX, CSV, Images, ZIP up to 50MB
+                    Supports PDF, DOCX, XLSX, CSV, Images, TXT, ZIP up to 25MB
                   </p>
                 </div>
 
@@ -423,18 +534,29 @@ export default function DocumentsPage() {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <a
-                      href={`${API_BASE_URL}/documents/${previewDoc.id}/download`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-all"
+                    {previewBlobUrl && (
+                      <a
+                        href={previewBlobUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition-all"
+                      >
+                        <ExternalLink size={13} />
+                        <span>Open in Tab</span>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDownload(previewDoc)}
+                      className="flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-all cursor-pointer"
                     >
                       <Download size={13} />
                       <span>Download</span>
-                    </a>
+                    </button>
                     <button
                       onClick={() => setPreviewDoc(null)}
-                      className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted"
+                      aria-label="Close preview"
+                      className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted cursor-pointer"
                     >
                       <X size={18} />
                     </button>
@@ -443,20 +565,60 @@ export default function DocumentsPage() {
 
                 {/* Modal Content Preview Area */}
                 <div className="flex-1 overflow-auto bg-muted/20 p-4 flex items-center justify-center">
-                  {previewDoc.extension?.toLowerCase() === 'pdf' ? (
+                  {previewLoading ? (
+                    <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                      <Loader2 size={28} className="animate-spin text-primary" />
+                      <span className="text-xs font-medium">Loading secure document preview...</span>
+                    </div>
+                  ) : previewError ? (
+                    <div className="text-center p-8 space-y-3 max-w-md">
+                      <p className="text-xs font-medium text-destructive">{previewError}</p>
+                      <button
+                        type="button"
+                        onClick={() => handleDownload(previewDoc)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-all cursor-pointer"
+                      >
+                        <Download size={14} />
+                        <span>Download File</span>
+                      </button>
+                    </div>
+                  ) : getCleanExt(previewDoc) === 'pdf' && previewBlobUrl ? (
                     <iframe
-                      src={`${API_BASE_URL}/documents/${previewDoc.id}/file`}
+                      src={previewBlobUrl}
                       className="h-full w-full rounded-xl border border-border/50 bg-white"
                       title={previewDoc.name}
                     />
-                  ) : ['png', 'jpg', 'jpeg', 'webp', 'svg'].includes(previewDoc.extension?.toLowerCase() || '') ? (
+                  ) : IMAGE_EXTENSIONS.includes(getCleanExt(previewDoc)) && previewBlobUrl ? (
                     <div className="flex items-center justify-center max-h-full">
                       <img
-                        src={`${API_BASE_URL}/documents/${previewDoc.id}/file`}
+                        src={previewBlobUrl}
                         alt={previewDoc.name}
                         className="max-h-[70vh] rounded-xl object-contain border border-border shadow-md"
                       />
                     </div>
+                  ) : getCleanExt(previewDoc) === 'csv' && previewText !== null ? (
+                    <div className="h-full w-full overflow-auto rounded-xl border border-border/60 bg-background">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <tbody>
+                          {parseCsvRows(previewText).map((cells, rIdx) => (
+                            <tr
+                              key={rIdx}
+                              className={rIdx === 0 ? 'bg-muted/60 font-bold border-b border-border' : 'border-b border-border/40 hover:bg-muted/20'}
+                            >
+                              {cells.map((cell, cIdx) => (
+                                <td key={cIdx} className="px-3 py-2 font-mono whitespace-nowrap">
+                                  {cell}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : previewText !== null ? (
+                    <pre className="h-full w-full overflow-auto rounded-xl border border-border/60 bg-background p-4 text-xs font-mono text-foreground whitespace-pre-wrap">
+                      {previewText}
+                    </pre>
                   ) : (
                     <div className="text-center p-8 space-y-4 max-w-md">
                       <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-muted border border-border text-primary">
@@ -468,15 +630,14 @@ export default function DocumentsPage() {
                           Direct in-browser visual rendering is not supported for <code className="font-mono">{previewDoc.extension}</code> files.
                         </p>
                       </div>
-                      <a
-                        href={`${API_BASE_URL}/documents/${previewDoc.id}/download`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-all"
+                      <button
+                        type="button"
+                        onClick={() => handleDownload(previewDoc)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-all cursor-pointer"
                       >
                         <Download size={14} />
                         <span>Download to View on Desktop</span>
-                      </a>
+                      </button>
                     </div>
                   )}
                 </div>
